@@ -1938,6 +1938,11 @@ class MechParticleApp {
     const centerOffsetX = this.cleanMode ? 0 : (hasCard ? 0.0 : 0.14);
     const effectiveZoom = this.zoom + this.explode * 1.48;
 
+    // Hide the mirrored webcam backdrop while the heart inscription is revealed.
+    const heartInscriptionOpen =
+      this.currentModel.id === 'heart-3d' && this.explode > 0.14;
+    this.videoEl.classList.toggle('suppressed', heartInscriptionOpen);
+
     const selectedPartObj =
       this.selectedPartId !== null
         ? this.currentModel.parts.find((p) => p.id === this.selectedPartId)
@@ -1989,7 +1994,9 @@ class MechParticleApp {
       parts: this.currentModel.parts,
       partMatrices: this.engine.partMatrices,
       mvp: this.engine.mvpMat,
-      showLabels: this.showLabels,
+      // Heart inscription reveal: hide callout bubbles & webcam backdrop so the
+      // two calligraphy lines stay completely unobstructed once opened.
+      showLabels: this.showLabels && !(this.currentModel.id === 'heart-3d' && this.explode > 0.14),
       explode: this.explode,
       selectedPartId: this.selectedPartId,
       hands: activeHands,

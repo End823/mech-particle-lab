@@ -55,6 +55,11 @@ body,
   opacity: var(--cam-opacity);
 }
 
+/* Heart inscription reveal: fade the webcam backdrop out completely. */
+#webcam-video.active.suppressed {
+  opacity: 0;
+}
+
 #gl-canvas {
   position: fixed;
   inset: 0;

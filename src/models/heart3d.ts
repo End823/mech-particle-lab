@@ -20,11 +20,11 @@ const COL_LIGHT_PINK: RGB = [1.00, 0.74, 0.86];
 const COL_HOT_PINK:   RGB = [1.00, 0.34, 0.58];
 const COL_DEEP_RED:   RGB = [0.88, 0.06, 0.20];
 const COL_GLINT:      RGB = [1.00, 0.94, 0.97];
-// Warm metallic ink for the name inscription, so it reads clearly against pink/red.
-const COL_NAME_TOP:   RGB = [1.00, 0.97, 0.84];
-const COL_NAME_BOT:   RGB = [1.00, 0.76, 0.48];
-const COL_LOVE_TOP:   RGB = [1.00, 0.88, 0.94];
-const COL_LOVE_BOT:   RGB = [1.00, 0.62, 0.76];
+// Soft, low-saturation rose / lilac ink for a gentle look against the pink heart.
+const COL_NAME_TOP:   RGB = [1.00, 0.91, 0.93];
+const COL_NAME_BOT:   RGB = [0.97, 0.74, 0.82];
+const COL_LOVE_TOP:   RGB = [0.98, 0.90, 0.98];
+const COL_LOVE_BOT:   RGB = [0.90, 0.73, 0.90];
 
 const PARTS: MechanicalPartMeta[] = [
   {
@@ -92,14 +92,15 @@ const PARTS: MechanicalPartMeta[] = [
     labelHint: [1, -0.10],
     name: '心体中隔 · 隐藏铭文',
     enName: 'Septum, Inner Glow & Hidden Inscription',
-    shortTag: '打开显现 · 两行行书',
+    shortTag: '散开显现 · 两行行书',
     accentColor: '#ff9ec2',
     principle:
-      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 9.5% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：聚合时完全隐藏于心体之中，当模型打开（自动放大并展开）时，铭文从中心浮出并逐层显现，随心跳同步搏动。',
-    formula: 'reveal = smoothstep(0.14, 0.62, explode)',
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 9.5% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：聚合时完全隐藏于心体之中；当模型打开时，心体粒子沿各自法向径向飞散、向外消散，中心彻底清空，柔和的粉紫铭文随后在正中显现，无遮挡、随心跳同步搏动。',
+    formula: 'scatter = r̂ · U(2.05, 3.35),  reveal = smoothstep(0.14, 0.62, explode)',
     specs: [
       { label: '内层占比', value: '约 14% 粒子' },
       { label: '隐藏铭文', value: '「马若彬」+「我喜欢你」· 华文行楷 · 约 9.5% 粒子' },
+      { label: '散开方式', value: '逐粒子沿径向向外飞散（非整块平移）' },
       { label: '显现条件', value: '展开度 explode ≥ 0.14 起渐显，0.62 完全显现' },
       { label: '渲染特性', value: '真实深度遮挡 + 加性辉光' },
     ],
@@ -149,8 +150,8 @@ function buildParticles(count: number): ParticleGeometryData {
 
   // Hidden inscription "马若彬 / 我喜欢你" sealed inside the heart.
   // Dedicated matrix slot 20: the render shader keeps it invisible while assembled,
-  // then reveals it as the model is opened (which also zooms in). The forward
-  // explode offset makes the two lines float out ahead of the separating shell.
+  // then reveals it as the heart's particles scatter. A tiny forward offset keeps
+  // the two lines just ahead of the dispersing shell, centred with no obstruction.
   const nameCount = Math.floor(count * 0.055);
   const loveCount = Math.floor(count * 0.04);
   const namePts = HEART_NAME_POINTS.length >> 1;
@@ -164,7 +165,7 @@ function buildParticles(count: number): ParticleGeometryData {
     const y = 0.30 + ny * 0.52 + w.rng.range(-spread, spread);
     const z = 0.03 + w.rng.range(-0.04, 0.04);
     const ink = mixRGB(COL_NAME_BOT, COL_NAME_TOP, clamp01((ny + 0.7) / 1.4));
-    w.push(x, y, z, 0, 0, 0.92, ink, 20, 1.28 + w.rng.next() * 0.34);
+    w.push(x, y, z, 0, 0, 0.16, ink, 20, 1.28 + w.rng.next() * 0.34);
   }
   for (let i = 0; i < loveCount; i++) {
     const j = (i % lovePts) << 1;
@@ -175,7 +176,7 @@ function buildParticles(count: number): ParticleGeometryData {
     const y = -0.36 + ny * 0.50 + w.rng.range(-spread, spread);
     const z = 0.03 + w.rng.range(-0.04, 0.04);
     const ink = mixRGB(COL_LOVE_BOT, COL_LOVE_TOP, clamp01((ny + 0.6) / 1.2));
-    w.push(x, y, z, 0, 0, 0.92, ink, 20, 1.24 + w.rng.next() * 0.32);
+    w.push(x, y, z, 0, 0, 0.16, ink, 20, 1.24 + w.rng.next() * 0.32);
   }
 
   for (let i = nameCount + loveCount; i < count; i++) {
@@ -195,19 +196,20 @@ function buildParticles(count: number): ParticleGeometryData {
     const y = CENTRE_Y + dy * r;
     const z = dz * r;
 
-    // Region → matrix slot (also drives explode separation & callouts)
+    // Region → matrix slot (kept for callout cards & part inspection)
     let slot: number;
-    let ex = 0, ey = 0, ez = 0;
-    if (y < -0.55) {
-      slot = 2; ey = -0.62;                       // apex drops on explode
-    } else if (x < -0.16) {
-      slot = 0; ex = -0.52; ey = 0.12;            // left lobe separates left
-    } else if (x > 0.16) {
-      slot = 1; ex = 0.52; ey = 0.12;             // right lobe separates right
-    } else {
-      slot = 3; ez = 0.42;                        // inner septum pushes forward
-    }
-    if (isInner) ez += 0.12;
+    if (y < -0.55) slot = 2;
+    else if (x < -0.16) slot = 0;
+    else if (x > 0.16) slot = 1;
+    else slot = 3;
+
+    // Radial scatter: every shell particle flies outward from its own position,
+    // so opening dissolves the heart into a drifting cloud instead of rigid chunks.
+    // The centre clears completely, leaving the two inscription lines unobstructed.
+    const scatter = (isInner ? 0.85 : 1.0) * w.rng.range(2.05, 3.35);
+    const ex = dx * scatter;
+    const ey = dy * scatter;
+    const ez = dz * scatter;
 
     const glint = !isInner && w.rng.next() < 0.035;
     let col = heartColor(y, glint);

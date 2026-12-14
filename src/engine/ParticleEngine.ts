@@ -123,6 +123,7 @@ uniform vec4 u_clipPlane;
 uniform int u_renderMode; // 0 = crisp CAD solid, 1 = CAD blueprint wireframe, 2 = classic nebula glow
 uniform float u_isolate;  // 1.0 hides non-highlighted parts completely
 uniform float u_explode;  // reveal hidden inscription slot only when opened
+uniform float u_shellDissolve; // fade scattering shell so the inscription stays unobstructed
 
 out vec3 v_color;
 out float v_alpha;
@@ -217,9 +218,16 @@ void main() {
   }
 
   if (isInscription > 0.5) {
-    gl_PointSize *= mix(0.4, 1.32, reveal);
-    v_color *= mix(0.45, 1.45, reveal);
+    // Gentle, soft reveal (no harsh over-brightening)
+    gl_PointSize *= mix(0.4, 1.18, reveal);
+    v_color *= mix(0.62, 1.06, reveal);
     v_alpha *= mix(0.15, 1.0, reveal);
+  } else if (u_shellDissolve > 0.001) {
+    // Heart shell particles scatter radially outward and fade away, leaving the
+    // centre empty so the inscription reads cleanly with no overlapping particles.
+    float fade = 1.0 - 0.93 * smoothstep(0.12, 0.66, u_shellDissolve);
+    v_alpha *= fade;
+    gl_PointSize *= mix(1.0, 0.72, smoothstep(0.12, 0.66, u_shellDissolve));
   }
 }
 `;
@@ -353,7 +361,9 @@ export class ParticleEngine {
   private uRenderMode!: WebGLUniformLocation | null;
   private uRenderIsolate!: WebGLUniformLocation | null;
   private uRenderExplode!: WebGLUniformLocation | null;
+  private uRenderShellDissolve!: WebGLUniformLocation | null;
   private lastExplode = 0;
+  private lastShellDissolve = 0;
 
   private uReticleMvp!: WebGLUniformLocation | null;
   private uReticleColor!: WebGLUniformLocation | null;
@@ -477,6 +487,7 @@ export class ParticleEngine {
     this.uRenderMode = gl.getUniformLocation(this.renderProgram, 'u_renderMode');
     this.uRenderIsolate = gl.getUniformLocation(this.renderProgram, 'u_isolate');
     this.uRenderExplode = gl.getUniformLocation(this.renderProgram, 'u_explode');
+    this.uRenderShellDissolve = gl.getUniformLocation(this.renderProgram, 'u_shellDissolve');
 
     this.uReticleMvp = gl.getUniformLocation(this.reticleProgram, 'u_mvp');
     this.uReticleColor = gl.getUniformLocation(this.reticleProgram, 'u_color');
@@ -1053,6 +1064,8 @@ export class ParticleEngine {
 
     this.lastClipPlane = opts.clipPlane ?? null;
     this.lastExplode = opts.explode;
+    // Only the heart model dissolves its shell to reveal the hidden inscription.
+    this.lastShellDissolve = opts.model.id === 'heart-3d' ? opts.explode : 0;
     this.lastWallTime = opts.wallTime;
     this.renderCurrentParticles(writeIdx, true, this.lastClipPlane);
     this.pingPong = writeIdx;
@@ -1109,6 +1122,7 @@ export class ParticleEngine {
     gl.uniform1i(this.uRenderMode, modeInt);
     gl.uniform1f(this.uRenderIsolate, this.isolateSelected ? 1.0 : 0.0);
     gl.uniform1f(this.uRenderExplode, this.lastExplode);
+    gl.uniform1f(this.uRenderShellDissolve, this.lastShellDissolve);
     if (clipPlane) {
       gl.uniform4f(this.uRenderClipPlane, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
     } else {
