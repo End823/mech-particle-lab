@@ -122,6 +122,7 @@ uniform float u_time;
 uniform vec4 u_clipPlane;
 uniform int u_renderMode; // 0 = crisp CAD solid, 1 = CAD blueprint wireframe, 2 = classic nebula glow
 uniform float u_isolate;  // 1.0 hides non-highlighted parts completely
+uniform float u_explode;  // reveal hidden inscription slot only when opened
 
 out vec3 v_color;
 out float v_alpha;
@@ -153,6 +154,18 @@ void main() {
       return;
     }
     clipRim = smoothstep(0.095, 0.0, abs(sd));
+  }
+
+  // Hidden inscription (matrix slot 20): concealed while assembled, revealed when opened/zoomed.
+  float isInscription = step(19.5, a_partMeta.x);
+  float reveal = smoothstep(0.14, 0.62, u_explode);
+  if (isInscription > 0.5 && reveal < 0.03) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_color = vec3(0.0);
+    v_alpha = 0.0;
+    v_edgeFlag = 0.0;
+    return;
   }
 
   vec4 viewPos = u_view * vec4(a_pos, 1.0);
@@ -201,6 +214,12 @@ void main() {
     vec3 baseCol = a_color * (1.02 + speedGlow) * twinkle * (hl > 1.1 ? 1.28 : 1.0);
     v_color = mix(baseCol, vec3(1.0, 0.86, 0.36) * 1.32, clipRim * 0.90);
     v_alpha = clamp(0.48 * depthFade * hl + speedGlow * 0.24 + clipRim * 0.45, 0.14, 0.98);
+  }
+
+  if (isInscription > 0.5) {
+    gl_PointSize *= mix(0.4, 1.32, reveal);
+    v_color *= mix(0.45, 1.45, reveal);
+    v_alpha *= mix(0.15, 1.0, reveal);
   }
 }
 `;
@@ -333,6 +352,8 @@ export class ParticleEngine {
   private uRenderClipPlane!: WebGLUniformLocation | null;
   private uRenderMode!: WebGLUniformLocation | null;
   private uRenderIsolate!: WebGLUniformLocation | null;
+  private uRenderExplode!: WebGLUniformLocation | null;
+  private lastExplode = 0;
 
   private uReticleMvp!: WebGLUniformLocation | null;
   private uReticleColor!: WebGLUniformLocation | null;
@@ -455,6 +476,7 @@ export class ParticleEngine {
     this.uRenderClipPlane = gl.getUniformLocation(this.renderProgram, 'u_clipPlane');
     this.uRenderMode = gl.getUniformLocation(this.renderProgram, 'u_renderMode');
     this.uRenderIsolate = gl.getUniformLocation(this.renderProgram, 'u_isolate');
+    this.uRenderExplode = gl.getUniformLocation(this.renderProgram, 'u_explode');
 
     this.uReticleMvp = gl.getUniformLocation(this.reticleProgram, 'u_mvp');
     this.uReticleColor = gl.getUniformLocation(this.reticleProgram, 'u_color');
@@ -1030,6 +1052,7 @@ export class ParticleEngine {
     gl.bindVertexArray(null);
 
     this.lastClipPlane = opts.clipPlane ?? null;
+    this.lastExplode = opts.explode;
     this.lastWallTime = opts.wallTime;
     this.renderCurrentParticles(writeIdx, true, this.lastClipPlane);
     this.pingPong = writeIdx;
@@ -1085,6 +1108,7 @@ export class ParticleEngine {
     gl.uniform1f(this.uRenderTime, this.lastWallTime);
     gl.uniform1i(this.uRenderMode, modeInt);
     gl.uniform1f(this.uRenderIsolate, this.isolateSelected ? 1.0 : 0.0);
+    gl.uniform1f(this.uRenderExplode, this.lastExplode);
     if (clipPlane) {
       gl.uniform4f(this.uRenderClipPlane, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
     } else {

@@ -1,7 +1,7 @@
 import { MechanicalModelDef, MechanicalPartMeta, ParticleGeometryData } from '../types';
 import { setIdentity, setRotationY } from '../math/mat4';
 import { ParticleWriter, RGB, brightenRGB, mixRGB } from './primitives';
-import { HEART_NAME_POINTS } from './heartNamePoints';
+import { HEART_NAME_POINTS, HEART_LOVE_POINTS } from './heartNamePoints';
 
 /**
  * 立体爱心 · 3D Valentine Heart
@@ -23,6 +23,8 @@ const COL_GLINT:      RGB = [1.00, 0.94, 0.97];
 // Warm metallic ink for the name inscription, so it reads clearly against pink/red.
 const COL_NAME_TOP:   RGB = [1.00, 0.97, 0.84];
 const COL_NAME_BOT:   RGB = [1.00, 0.76, 0.48];
+const COL_LOVE_TOP:   RGB = [1.00, 0.88, 0.94];
+const COL_LOVE_BOT:   RGB = [1.00, 0.62, 0.76];
 
 const PARTS: MechanicalPartMeta[] = [
   {
@@ -88,16 +90,17 @@ const PARTS: MechanicalPartMeta[] = [
     anchorMatrixIndex: 3,
     anchorLocalPos: [0.0, 0.06, 0.30],
     labelHint: [1, -0.10],
-    name: '心体中隔 · 铭文辉光',
-    enName: 'Septum, Inner Glow & Inscription',
-    shortTag: '行书铭文 · 立体纵深',
+    name: '心体中隔 · 隐藏铭文',
+    enName: 'Septum, Inner Glow & Hidden Inscription',
+    shortTag: '打开显现 · 两行行书',
     accentColor: '#ff9ec2',
     principle:
-      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。心体前部另有约 10% 粒子，以华文行楷点阵拼出「马若彬」三字，采用暖金至暖白渐变，随心跳同步搏动；爆炸视图时铭文保持在中心轴上，左右心叶向两侧分离后即可清晰辨识。',
-    formula: 'r_inner = r_surface · U(0.45, 0.95)  (均匀随机半径)',
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 9.5% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：聚合时完全隐藏于心体之中，当模型打开（自动放大并展开）时，铭文从中心浮出并逐层显现，随心跳同步搏动。',
+    formula: 'reveal = smoothstep(0.14, 0.62, explode)',
     specs: [
       { label: '内层占比', value: '约 14% 粒子' },
-      { label: '铭文', value: '「马若彬」· 华文行楷点阵 · 约 10% 粒子' },
+      { label: '隐藏铭文', value: '「马若彬」+「我喜欢你」· 华文行楷 · 约 9.5% 粒子' },
+      { label: '显现条件', value: '展开度 explode ≥ 0.14 起渐显，0.62 完全显现' },
       { label: '渲染特性', value: '真实深度遮挡 + 加性辉光' },
     ],
     courses: ['计算机图形学', '机械设计', '材料力学'],
@@ -144,23 +147,38 @@ function heartColor(y: number, glint: boolean): RGB {
 function buildParticles(count: number): ParticleGeometryData {
   const w = new ParticleWriter(count, 20261402);
 
-  // Name inscription "马若彬" in 华文行楷, floating at the heart's centre-front.
-  // Matrix slot 3 keeps it centred while the lobes/apex separate in explode view.
-  const nameCount = Math.floor(count * 0.1);
-  const pointCount = HEART_NAME_POINTS.length >> 1;
+  // Hidden inscription "马若彬 / 我喜欢你" sealed inside the heart.
+  // Dedicated matrix slot 20: the render shader keeps it invisible while assembled,
+  // then reveals it as the model is opened (which also zooms in). The forward
+  // explode offset makes the two lines float out ahead of the separating shell.
+  const nameCount = Math.floor(count * 0.055);
+  const loveCount = Math.floor(count * 0.04);
+  const namePts = HEART_NAME_POINTS.length >> 1;
+  const lovePts = HEART_LOVE_POINTS.length >> 1;
   for (let i = 0; i < nameCount; i++) {
-    const j = (i % pointCount) << 1;
+    const j = (i % namePts) << 1;
     const nx = HEART_NAME_POINTS[j];
     const ny = HEART_NAME_POINTS[j + 1];
-    const spread = w.rng.next() < 0.14 ? 0.014 : 0.005;
-    const x = nx * 0.55 + w.rng.range(-spread, spread);
-    const y = 0.12 + ny * 0.55 + w.rng.range(-spread, spread);
-    const z = 0.58 + w.rng.range(-0.05, 0.05);
+    const spread = w.rng.next() < 0.12 ? 0.012 : 0.004;
+    const x = nx * 0.52 + w.rng.range(-spread, spread);
+    const y = 0.30 + ny * 0.52 + w.rng.range(-spread, spread);
+    const z = 0.03 + w.rng.range(-0.04, 0.04);
     const ink = mixRGB(COL_NAME_BOT, COL_NAME_TOP, clamp01((ny + 0.7) / 1.4));
-    w.push(x, y, z, 0, 0, 0.05, ink, 3, 1.25 + w.rng.next() * 0.35);
+    w.push(x, y, z, 0, 0, 0.92, ink, 20, 1.28 + w.rng.next() * 0.34);
+  }
+  for (let i = 0; i < loveCount; i++) {
+    const j = (i % lovePts) << 1;
+    const nx = HEART_LOVE_POINTS[j];
+    const ny = HEART_LOVE_POINTS[j + 1];
+    const spread = w.rng.next() < 0.12 ? 0.011 : 0.004;
+    const x = nx * 0.50 + w.rng.range(-spread, spread);
+    const y = -0.36 + ny * 0.50 + w.rng.range(-spread, spread);
+    const z = 0.03 + w.rng.range(-0.04, 0.04);
+    const ink = mixRGB(COL_LOVE_BOT, COL_LOVE_TOP, clamp01((ny + 0.6) / 1.2));
+    w.push(x, y, z, 0, 0, 0.92, ink, 20, 1.24 + w.rng.next() * 0.32);
   }
 
-  for (let i = nameCount; i < count; i++) {
+  for (let i = nameCount + loveCount; i < count; i++) {
     // Uniform direction on the unit sphere
     const cz = w.rng.range(-1, 1);
     const phi = w.rng.next() * Math.PI * 2;
@@ -228,13 +246,15 @@ function updateKinematics(timeSec: number, _explode: number, out: Float32Array):
   for (let p = 4; p < 32; p++) {
     setIdentity(out, p * 16);
   }
+  // Dedicated inscription slot shares the heartbeat transform.
+  out.set(mRot, 20 * 16);
 }
 
 export const heart3dModel: MechanicalModelDef = {
   id: 'heart-3d',
   name: '立体爱心 · 渐变粉红',
   category: '艺术可视化 · 立体爱心',
-  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 行书铭文粒子 → 双峰心跳脉动',
+  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 封存行书铭文 → 打开显现 → 双峰心跳脉动',
   defaultYaw: -0.28,
   defaultPitch: 0.08,
   defaultZoom: 5.7,
