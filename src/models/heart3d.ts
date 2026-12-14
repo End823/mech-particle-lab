@@ -1,6 +1,7 @@
 import { MechanicalModelDef, MechanicalPartMeta, ParticleGeometryData } from '../types';
 import { setIdentity, setRotationY } from '../math/mat4';
 import { ParticleWriter, RGB, brightenRGB, mixRGB } from './primitives';
+import { HEART_NAME_POINTS } from './heartNamePoints';
 
 /**
  * 立体爱心 · 3D Valentine Heart
@@ -19,6 +20,9 @@ const COL_LIGHT_PINK: RGB = [1.00, 0.74, 0.86];
 const COL_HOT_PINK:   RGB = [1.00, 0.34, 0.58];
 const COL_DEEP_RED:   RGB = [0.88, 0.06, 0.20];
 const COL_GLINT:      RGB = [1.00, 0.94, 0.97];
+// Warm metallic ink for the name inscription, so it reads clearly against pink/red.
+const COL_NAME_TOP:   RGB = [1.00, 0.97, 0.84];
+const COL_NAME_BOT:   RGB = [1.00, 0.76, 0.48];
 
 const PARTS: MechanicalPartMeta[] = [
   {
@@ -84,15 +88,16 @@ const PARTS: MechanicalPartMeta[] = [
     anchorMatrixIndex: 3,
     anchorLocalPos: [0.0, 0.06, 0.30],
     labelHint: [1, -0.10],
-    name: '心体中隔 · 内层辉光',
-    enName: 'Septum & Inner Glow',
-    shortTag: '内层填充 · 立体纵深',
+    name: '心体中隔 · 铭文辉光',
+    enName: 'Septum, Inner Glow & Inscription',
+    shortTag: '行书铭文 · 立体纵深',
     accentColor: '#ff9ec2',
     principle:
-      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。爆炸视图时内层向前分离，可观察壳层与内核的空间关系。',
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。心体前部另有约 10% 粒子，以华文行楷点阵拼出「马若彬」三字，采用暖金至暖白渐变，随心跳同步搏动；爆炸视图时铭文保持在中心轴上，左右心叶向两侧分离后即可清晰辨识。',
     formula: 'r_inner = r_surface · U(0.45, 0.95)  (均匀随机半径)',
     specs: [
       { label: '内层占比', value: '约 14% 粒子' },
+      { label: '铭文', value: '「马若彬」· 华文行楷点阵 · 约 10% 粒子' },
       { label: '渲染特性', value: '真实深度遮挡 + 加性辉光' },
     ],
     courses: ['计算机图形学', '机械设计', '材料力学'],
@@ -139,7 +144,23 @@ function heartColor(y: number, glint: boolean): RGB {
 function buildParticles(count: number): ParticleGeometryData {
   const w = new ParticleWriter(count, 20261402);
 
-  for (let i = 0; i < count; i++) {
+  // Name inscription "马若彬" in 华文行楷, floating at the heart's centre-front.
+  // Matrix slot 3 keeps it centred while the lobes/apex separate in explode view.
+  const nameCount = Math.floor(count * 0.1);
+  const pointCount = HEART_NAME_POINTS.length >> 1;
+  for (let i = 0; i < nameCount; i++) {
+    const j = (i % pointCount) << 1;
+    const nx = HEART_NAME_POINTS[j];
+    const ny = HEART_NAME_POINTS[j + 1];
+    const spread = w.rng.next() < 0.14 ? 0.014 : 0.005;
+    const x = nx * 0.55 + w.rng.range(-spread, spread);
+    const y = 0.12 + ny * 0.55 + w.rng.range(-spread, spread);
+    const z = 0.58 + w.rng.range(-0.05, 0.05);
+    const ink = mixRGB(COL_NAME_BOT, COL_NAME_TOP, clamp01((ny + 0.7) / 1.4));
+    w.push(x, y, z, 0, 0, 0.05, ink, 3, 1.25 + w.rng.next() * 0.35);
+  }
+
+  for (let i = nameCount; i < count; i++) {
     // Uniform direction on the unit sphere
     const cz = w.rng.range(-1, 1);
     const phi = w.rng.next() * Math.PI * 2;
@@ -213,7 +234,7 @@ export const heart3dModel: MechanicalModelDef = {
   id: 'heart-3d',
   name: '立体爱心 · 渐变粉红',
   category: '艺术可视化 · 立体爱心',
-  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 双峰心跳脉动',
+  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 行书铭文粒子 → 双峰心跳脉动',
   defaultYaw: -0.28,
   defaultPitch: 0.08,
   defaultZoom: 5.7,
