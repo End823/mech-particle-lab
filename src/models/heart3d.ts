@@ -1,5 +1,5 @@
 import { MechanicalModelDef, MechanicalPartMeta, ParticleGeometryData } from '../types';
-import { setIdentity, setRotationY } from '../math/mat4';
+import { multiplyMat4, setIdentity, setRotationX, setRotationY } from '../math/mat4';
 import { ParticleWriter, RGB, brightenRGB, mixRGB } from './primitives';
 import { HEART_NAME_POINTS, HEART_LOVE_POINTS } from './heartNamePoints';
 
@@ -25,6 +25,9 @@ const COL_NAME_TOP:   RGB = [1.00, 0.91, 0.93];
 const COL_NAME_BOT:   RGB = [0.97, 0.74, 0.82];
 const COL_LOVE_TOP:   RGB = [0.98, 0.90, 0.98];
 const COL_LOVE_BOT:   RGB = [0.90, 0.73, 0.90];
+// Shadow tones for the extruded sides / back of the glyphs (give real volume).
+const COL_INK_SIDE:   RGB = [0.62, 0.44, 0.58];
+const COL_INK_BACK:   RGB = [0.46, 0.30, 0.44];
 
 const PARTS: MechanicalPartMeta[] = [
   {
@@ -95,7 +98,7 @@ const PARTS: MechanicalPartMeta[] = [
     shortTag: '散开显现 · 两行行书',
     accentColor: '#ff9ec2',
     principle:
-      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 9.5% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：聚合时完全隐藏于心体之中；当模型打开时，心体粒子沿各自法向径向飞散、向外消散，中心彻底清空，柔和的粉紫铭文随后在正中显现，无遮挡、随心跳同步搏动。',
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、暗色侧壁与低凹背面三层粒子挤出成型，配合专属的摆动与俯仰，转动时可见真实厚度与明暗；聚合时完全隐藏，打开时心体粒子径向飞散、中心清空，柔和的粉紫立体铭文在正中浮现，无遮挡、随心跳搏动。',
     formula: 'scatter = r̂ · U(2.05, 3.35),  reveal = smoothstep(0.14, 0.62, explode)',
     specs: [
       { label: '内层占比', value: '约 14% 粒子' },
@@ -145,6 +148,68 @@ function heartColor(y: number, glint: boolean): RGB {
   return glint ? mixRGB(base, COL_GLINT, 0.55) : base;
 }
 
+/**
+ * Extrude a 2D glyph-point cloud into a soft 3D solid: a bright front face,
+ * darker side walls and a dim back face. Depth + shading + the heartbeat sway
+ * together give the inscription genuine volume rather than a flat decal.
+ */
+function pushExtrudedGlyphs(
+  w: ParticleWriter,
+  pts: Float32Array,
+  count: number,
+  cx: number,
+  cy: number,
+  scale: number,
+  colTop: RGB,
+  colBot: RGB,
+  yTintLo: number,
+  yTintHi: number
+): void {
+  const n = pts.length >> 1;
+  const halfDepth = 0.15;
+  for (let i = 0; i < count; i++) {
+    const j = (i % n) << 1;
+    const nx = pts[j];
+    const ny = pts[j + 1];
+    const x = cx + nx * scale;
+    const y = cy + ny * scale;
+    const faceTint = clamp01((ny - yTintLo) / (yTintHi - yTintLo));
+    const roll = w.rng.next();
+
+    let z: number;
+    let col: RGB;
+    let size: number;
+    if (roll < 0.58) {
+      // Front face: bright, dense, slightly forward.
+      z = halfDepth + w.rng.range(-0.012, 0.012);
+      col = mixRGB(colBot, colTop, faceTint);
+      size = 1.34 + w.rng.next() * 0.36;
+    } else if (roll < 0.90) {
+      // Side wall: spans the full depth, muted shadow tone -> reads as thickness.
+      z = w.rng.range(-halfDepth, halfDepth);
+      col = mixRGB(colBot, COL_INK_SIDE, 0.62);
+      size = 1.06 + w.rng.next() * 0.28;
+    } else {
+      // Back face: dim, recessed, completes the solid.
+      z = -halfDepth + w.rng.range(-0.012, 0.012);
+      col = mixRGB(colBot, COL_INK_BACK, 0.68);
+      size = 0.92 + w.rng.next() * 0.22;
+    }
+
+    // Small in-plane jitter softens the sampled grid without blurring strokes.
+    const jitter = roll < 0.62 ? 0.004 : 0.006;
+    w.push(
+      x + w.rng.range(-jitter, jitter),
+      y + w.rng.range(-jitter, jitter),
+      z,
+      0, 0, 0.16,
+      col,
+      20,
+      size
+    );
+  }
+}
+
 function buildParticles(count: number): ParticleGeometryData {
   const w = new ParticleWriter(count, 20261402);
 
@@ -152,32 +217,17 @@ function buildParticles(count: number): ParticleGeometryData {
   // Dedicated matrix slot 20: the render shader keeps it invisible while assembled,
   // then reveals it as the heart's particles scatter. A tiny forward offset keeps
   // the two lines just ahead of the dispersing shell, centred with no obstruction.
-  const nameCount = Math.floor(count * 0.055);
-  const loveCount = Math.floor(count * 0.04);
-  const namePts = HEART_NAME_POINTS.length >> 1;
-  const lovePts = HEART_LOVE_POINTS.length >> 1;
-  for (let i = 0; i < nameCount; i++) {
-    const j = (i % namePts) << 1;
-    const nx = HEART_NAME_POINTS[j];
-    const ny = HEART_NAME_POINTS[j + 1];
-    const spread = w.rng.next() < 0.12 ? 0.012 : 0.004;
-    const x = nx * 0.52 + w.rng.range(-spread, spread);
-    const y = 0.30 + ny * 0.52 + w.rng.range(-spread, spread);
-    const z = 0.03 + w.rng.range(-0.04, 0.04);
-    const ink = mixRGB(COL_NAME_BOT, COL_NAME_TOP, clamp01((ny + 0.7) / 1.4));
-    w.push(x, y, z, 0, 0, 0.16, ink, 20, 1.28 + w.rng.next() * 0.34);
-  }
-  for (let i = 0; i < loveCount; i++) {
-    const j = (i % lovePts) << 1;
-    const nx = HEART_LOVE_POINTS[j];
-    const ny = HEART_LOVE_POINTS[j + 1];
-    const spread = w.rng.next() < 0.12 ? 0.011 : 0.004;
-    const x = nx * 0.50 + w.rng.range(-spread, spread);
-    const y = -0.36 + ny * 0.50 + w.rng.range(-spread, spread);
-    const z = 0.03 + w.rng.range(-0.04, 0.04);
-    const ink = mixRGB(COL_LOVE_BOT, COL_LOVE_TOP, clamp01((ny + 0.6) / 1.2));
-    w.push(x, y, z, 0, 0, 0.16, ink, 20, 1.24 + w.rng.next() * 0.32);
-  }
+  // Extruded (3D) calligraphy: bright front + shaded sides + dim back.
+  const nameCount = Math.floor(count * 0.058);
+  const loveCount = Math.floor(count * 0.044);
+  pushExtrudedGlyphs(
+    w, HEART_NAME_POINTS, nameCount, 0, 0.30, 0.52,
+    COL_NAME_TOP, COL_NAME_BOT, -0.7, 0.7
+  );
+  pushExtrudedGlyphs(
+    w, HEART_LOVE_POINTS, loveCount, 0, -0.36, 0.50,
+    COL_LOVE_TOP, COL_LOVE_BOT, -0.6, 0.6
+  );
 
   for (let i = nameCount + loveCount; i < count; i++) {
     // Uniform direction on the unit sphere
@@ -224,6 +274,9 @@ function buildParticles(count: number): ParticleGeometryData {
 }
 
 const mRot = new Float32Array(16);
+const mInkYaw = new Float32Array(16);
+const mInkTilt = new Float32Array(16);
+const mInk = new Float32Array(16);
 
 function updateKinematics(timeSec: number, _explode: number, out: Float32Array): void {
   // Double-beat pulse ("lub-dub") waveform
@@ -248,15 +301,27 @@ function updateKinematics(timeSec: number, _explode: number, out: Float32Array):
   for (let p = 4; p < 32; p++) {
     setIdentity(out, p * 16);
   }
-  // Dedicated inscription slot shares the heartbeat transform.
-  out.set(mRot, 20 * 16);
+  // Dedicated inscription slot: a wider yaw + gentle tilt reveals the extruded
+  // side walls as it turns, while still sharing the heartbeat pulse.
+  // A constant bias keeps one side wall visible at all times; the sine adds turn.
+  const inkYaw = -0.42 + Math.sin(timeSec * 0.27) * 0.42;
+  const inkTilt = 0.12 + Math.sin(timeSec * 0.21 + 1.1) * 0.13;
+  setRotationY(mInkYaw, inkYaw);
+  setRotationX(mInkTilt, inkTilt);
+  multiplyMat4(mInk, mInkYaw, mInkTilt);
+  for (let c = 0; c < 3; c++) {
+    for (let r = 0; r < 3; r++) {
+      mInk[c * 4 + r] *= scale;
+    }
+  }
+  out.set(mInk, 20 * 16);
 }
 
 export const heart3dModel: MechanicalModelDef = {
   id: 'heart-3d',
   name: '立体爱心 · 渐变粉红',
   category: '艺术可视化 · 立体爱心',
-  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 封存行书铭文 → 打开显现 → 双峰心跳脉动',
+  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 封存行书铭文 → 三层挤出立体字 → 散开显现 → 双峰心跳脉动',
   defaultYaw: -0.28,
   defaultPitch: 0.08,
   defaultZoom: 5.7,
