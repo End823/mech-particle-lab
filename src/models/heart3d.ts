@@ -20,14 +20,14 @@ const COL_LIGHT_PINK: RGB = [1.00, 0.74, 0.86];
 const COL_HOT_PINK:   RGB = [1.00, 0.34, 0.58];
 const COL_DEEP_RED:   RGB = [0.88, 0.06, 0.20];
 const COL_GLINT:      RGB = [1.00, 0.94, 0.97];
-// Soft, low-saturation rose / lilac ink for a gentle look against the pink heart.
-const COL_NAME_TOP:   RGB = [1.00, 0.91, 0.93];
-const COL_NAME_BOT:   RGB = [0.97, 0.74, 0.82];
-const COL_LOVE_TOP:   RGB = [0.98, 0.90, 0.98];
-const COL_LOVE_BOT:   RGB = [0.90, 0.73, 0.90];
-// Shadow tones for the extruded sides / back of the glyphs (give real volume).
-const COL_INK_SIDE:   RGB = [0.62, 0.44, 0.58];
-const COL_INK_BACK:   RGB = [0.46, 0.30, 0.44];
+// Luminous golden ink: high contrast against the pink/red heart for legibility.
+const COL_NAME_TOP:   RGB = [1.00, 0.94, 0.62];
+const COL_NAME_BOT:   RGB = [1.00, 0.72, 0.22];
+const COL_LOVE_TOP:   RGB = [1.00, 0.90, 0.55];
+const COL_LOVE_BOT:   RGB = [0.98, 0.66, 0.18];
+// Amber / bronze shadows for the extruded sides and back (keep real volume).
+const COL_INK_SIDE:   RGB = [0.64, 0.38, 0.08];
+const COL_INK_BACK:   RGB = [0.42, 0.24, 0.05];
 
 const PARTS: MechanicalPartMeta[] = [
   {
@@ -98,7 +98,7 @@ const PARTS: MechanicalPartMeta[] = [
     shortTag: '散开显现 · 两行行书',
     accentColor: '#ff9ec2',
     principle:
-      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、暗色侧壁与低凹背面三层粒子挤出成型，配合专属的摆动与俯仰，转动时可见真实厚度与明暗；聚合时完全隐藏，打开时心体粒子径向飞散、中心清空，柔和的粉紫立体铭文在正中浮现，无遮挡、随心跳搏动。',
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、琥珀侧壁与深铜背面三层粒子挤出成型，配合专属的摆动与俯仰，转动时可见真实厚度与明暗；聚合时完全隐藏，打开时心体粒子径向飞散、中心清空，高对比度的金黄色立体铭文在正中浮现，无遮挡、随心跳搏动。',
     formula: 'scatter = r̂ · U(2.05, 3.35),  reveal = smoothstep(0.14, 0.62, explode)',
     specs: [
       { label: '内层占比', value: '约 14% 粒子' },
@@ -179,13 +179,13 @@ function pushExtrudedGlyphs(
     let z: number;
     let col: RGB;
     let size: number;
-    if (roll < 0.58) {
-      // Front face: bright, dense, slightly forward.
+    if (roll < 0.66) {
+      // Front face: bright, dense, slightly forward — carries the readable glyph.
       z = halfDepth + w.rng.range(-0.012, 0.012);
       col = mixRGB(colBot, colTop, faceTint);
-      size = 1.34 + w.rng.next() * 0.36;
-    } else if (roll < 0.90) {
-      // Side wall: spans the full depth, muted shadow tone -> reads as thickness.
+      size = 1.42 + w.rng.next() * 0.40;
+    } else if (roll < 0.92) {
+      // Side wall: spans the full depth, muted amber shadow -> reads as thickness.
       z = w.rng.range(-halfDepth, halfDepth);
       col = mixRGB(colBot, COL_INK_SIDE, 0.62);
       size = 1.06 + w.rng.next() * 0.28;
@@ -197,7 +197,7 @@ function pushExtrudedGlyphs(
     }
 
     // Small in-plane jitter softens the sampled grid without blurring strokes.
-    const jitter = roll < 0.62 ? 0.004 : 0.006;
+    const jitter = roll < 0.66 ? 0.004 : 0.006;
     w.push(
       x + w.rng.range(-jitter, jitter),
       y + w.rng.range(-jitter, jitter),
@@ -304,7 +304,7 @@ function updateKinematics(timeSec: number, _explode: number, out: Float32Array):
   // Dedicated inscription slot: a wider yaw + gentle tilt reveals the extruded
   // side walls as it turns, while still sharing the heartbeat pulse.
   // A constant bias keeps one side wall visible at all times; the sine adds turn.
-  const inkYaw = -0.42 + Math.sin(timeSec * 0.27) * 0.42;
+  const inkYaw = -0.30 + Math.sin(timeSec * 0.27) * 0.30;
   const inkTilt = 0.12 + Math.sin(timeSec * 0.21 + 1.1) * 0.13;
   setRotationY(mInkYaw, inkYaw);
   setRotationX(mInkTilt, inkTilt);
@@ -321,7 +321,7 @@ export const heart3dModel: MechanicalModelDef = {
   id: 'heart-3d',
   name: '立体爱心 · 渐变粉红',
   category: '艺术可视化 · 立体爱心',
-  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 封存行书铭文 → 三层挤出立体字 → 散开显现 → 双峰心跳脉动',
+  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 封存行书铭文 → 金黄粒子挤出立体字 → 散开显现 → 双峰心跳脉动',
   defaultYaw: -0.28,
   defaultPitch: 0.08,
   defaultZoom: 5.7,

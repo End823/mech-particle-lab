@@ -218,9 +218,9 @@ void main() {
   }
 
   if (isInscription > 0.5) {
-    // Gentle, soft reveal (no harsh over-brightening)
-    gl_PointSize *= mix(0.4, 1.18, reveal);
-    v_color *= mix(0.62, 1.06, reveal);
+    // Golden ink: slightly larger, brighter points for crisp legibility
+    gl_PointSize *= mix(0.4, 1.24, reveal);
+    v_color *= mix(0.62, 1.15, reveal);
     v_alpha *= mix(0.15, 1.0, reveal);
   } else if (u_shellDissolve > 0.001) {
     // Heart shell particles scatter radially outward and fade away, leaving the
