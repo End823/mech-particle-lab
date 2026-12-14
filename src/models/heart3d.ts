@@ -1,0 +1,224 @@
+import { MechanicalModelDef, MechanicalPartMeta, ParticleGeometryData } from '../types';
+import { setIdentity, setRotationY } from '../math/mat4';
+import { ParticleWriter, RGB, brightenRGB, mixRGB } from './primitives';
+
+/**
+ * 立体爱心 · 3D Valentine Heart
+ * ------------------------------------------------------------------
+ * A genuine 3D heart surface sampled from the classic implicit heart
+ *   (x² + 9/4·z² + y² − 1)³ − x²·y³ − 9/80·z²·y³ = 0
+ * remapped so +y is up (two lobes on top, cusp at the bottom) to match
+ * the engine's world frame. Particles are distributed by radial
+ * ray-marching from an interior centre, giving an even surface shell.
+ * Colour is a vertical gradient: light pink at the lobes → deep red
+ * at the cusp, with a subtle front-face sparkle and a soft inner fill.
+ */
+
+// Gradient stops (pink → red)
+const COL_LIGHT_PINK: RGB = [1.00, 0.74, 0.86];
+const COL_HOT_PINK:   RGB = [1.00, 0.34, 0.58];
+const COL_DEEP_RED:   RGB = [0.88, 0.06, 0.20];
+const COL_GLINT:      RGB = [1.00, 0.94, 0.97];
+
+const PARTS: MechanicalPartMeta[] = [
+  {
+    id: 0,
+    matrixIndices: [0],
+    anchorMatrixIndex: 0,
+    anchorLocalPos: [-0.46, 0.62, 0.0],
+    labelHint: [-1, 0.72],
+    name: '左心叶 · 左心房曲面',
+    enName: 'Left Atrial Lobe',
+    shortTag: '双叶 · 心尖朝下',
+    accentColor: '#ff8fb8',
+    principle:
+      '心形由两个对称的上叶与向下的心尖构成。此处三个自由度仅为演示用的刚体脉动，并非真实生理结构；粒子沿隐式心形曲面均匀采样，勾勒出圆润的左右心叶轮廓。',
+    formula: 'F(x,y,z) = (x² + 9/4·z² + y² − 1)³ − x²·y³ − 9/80·z²·y³ = 0',
+    specs: [
+      { label: '曲面定义', value: '六次隐式代数曲面 (Sextic Surface)' },
+      { label: '采样方式', value: '径向射线求交 + 表面抖动' },
+    ],
+    courses: ['工程图学', '计算机图形学', '机械设计'],
+  },
+  {
+    id: 1,
+    matrixIndices: [1],
+    anchorMatrixIndex: 1,
+    anchorLocalPos: [0.46, 0.62, 0.0],
+    labelHint: [1, 0.72],
+    name: '右心叶 · 右心房曲面',
+    enName: 'Right Atrial Lobe',
+    shortTag: '镜像对称 · 渐变粉',
+    accentColor: '#ff6fa5',
+    principle:
+      '右叶与左叶关于 y-z 平面镜像对称，顶部中央形成标志性的心形凹陷。颜色自叶尖的浅粉向心尖方向逐渐过渡为深红，形成连续的视觉渐变。',
+    formula: 'Symmetry:  F(−x, y, z) = F(x, y, z)',
+    specs: [
+      { label: '对称平面', value: 'y-z 平面 (x = 0)' },
+      { label: '配色', value: '浅粉 → 桃红 → 深红（按高度 y 插值）' },
+    ],
+    courses: ['机械原理', '美学设计', '计算机图形学'],
+  },
+  {
+    id: 2,
+    matrixIndices: [2],
+    anchorMatrixIndex: 2,
+    anchorLocalPos: [0.0, -0.98, 0.0],
+    labelHint: [-1, -0.86],
+    name: '心尖 · 脉动装配',
+    enName: 'Cardiac Apex & Pulse',
+    shortTag: '心跳脉动 · 周期性缩放',
+    accentColor: '#ff3b63',
+    principle:
+      '整颗心以双峰脉冲波形做周期性缩放，模拟心室收缩（systole）与舒张（diastole）的「咚—哒」节律。缩放矩阵绕模型中心作用，保持左右叶与心尖同步形变。',
+    formula: 's(t) = 1 + A·[e^(−((φ−0.10)/0.07)²) + 0.55·e^(−((φ−0.28)/0.08)²)],  φ = (1.15t) mod 1',
+    specs: [
+      { label: '搏动频率', value: '≈ 1.15 Hz（约 69 次 / 分钟）' },
+      { label: '收缩幅度', value: 'A = 0.05（5% 半径缩放）' },
+    ],
+    courses: ['机械振动', '理论力学', '生物医学工程'],
+  },
+  {
+    id: 3,
+    matrixIndices: [3],
+    anchorMatrixIndex: 3,
+    anchorLocalPos: [0.0, 0.06, 0.30],
+    labelHint: [1, -0.10],
+    name: '心体中隔 · 内层辉光',
+    enName: 'Septum & Inner Glow',
+    shortTag: '内层填充 · 立体纵深',
+    accentColor: '#ff9ec2',
+    principle:
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。爆炸视图时内层向前分离，可观察壳层与内核的空间关系。',
+    formula: 'r_inner = r_surface · U(0.45, 0.95)  (均匀随机半径)',
+    specs: [
+      { label: '内层占比', value: '约 14% 粒子' },
+      { label: '渲染特性', value: '真实深度遮挡 + 加性辉光' },
+    ],
+    courses: ['计算机图形学', '机械设计', '材料力学'],
+  },
+];
+
+/** Implicit heart field. Negative inside, positive outside. +y is up. */
+function heartField(x: number, y: number, z: number): number {
+  const q = x * x + 2.25 * z * z + y * y - 1;
+  return q * q * q - x * x * y * y * y - 0.1125 * z * z * y * y * y;
+}
+
+const CENTRE_Y = 0.06;
+const MAX_R = 2.4;
+
+/** Radius of the surface along direction (dx,dy,dz) from the interior centre. */
+function surfaceRadius(dx: number, dy: number, dz: number): number {
+  let lo = 0;
+  let hi = MAX_R;
+  // bisection: F(lo) < 0 (inside), F(hi) > 0 (outside)
+  for (let i = 0; i < 22; i++) {
+    const r = (lo + hi) * 0.5;
+    const f = heartField(dx * r, CENTRE_Y + dy * r, dz * r);
+    if (f < 0) lo = r;
+    else hi = r;
+  }
+  return (lo + hi) * 0.5;
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** Vertical gradient: deep red at cusp → hot pink → light pink at lobes. */
+function heartColor(y: number, glint: boolean): RGB {
+  const t = clamp01((y + 1.15) / 2.35);
+  const base: RGB =
+    t > 0.58
+      ? mixRGB(COL_HOT_PINK, COL_LIGHT_PINK, (t - 0.58) / 0.42)
+      : mixRGB(COL_DEEP_RED, COL_HOT_PINK, t / 0.58);
+  return glint ? mixRGB(base, COL_GLINT, 0.55) : base;
+}
+
+function buildParticles(count: number): ParticleGeometryData {
+  const w = new ParticleWriter(count, 20261402);
+
+  for (let i = 0; i < count; i++) {
+    // Uniform direction on the unit sphere
+    const cz = w.rng.range(-1, 1);
+    const phi = w.rng.next() * Math.PI * 2;
+    const sr = Math.sqrt(Math.max(0, 1 - cz * cz));
+    const dx = sr * Math.cos(phi);
+    const dz = sr * Math.sin(phi);
+    const dy = cz;
+
+    const rSurf = surfaceRadius(dx, dy, dz);
+    const isInner = w.rng.next() < 0.14;
+    const r = isInner ? rSurf * w.rng.range(0.45, 0.95) : rSurf * w.rng.range(0.972, 1.006);
+
+    const x = dx * r;
+    const y = CENTRE_Y + dy * r;
+    const z = dz * r;
+
+    // Region → matrix slot (also drives explode separation & callouts)
+    let slot: number;
+    let ex = 0, ey = 0, ez = 0;
+    if (y < -0.55) {
+      slot = 2; ey = -0.62;                       // apex drops on explode
+    } else if (x < -0.16) {
+      slot = 0; ex = -0.52; ey = 0.12;            // left lobe separates left
+    } else if (x > 0.16) {
+      slot = 1; ex = 0.52; ey = 0.12;             // right lobe separates right
+    } else {
+      slot = 3; ez = 0.42;                        // inner septum pushes forward
+    }
+    if (isInner) ez += 0.12;
+
+    const glint = !isInner && w.rng.next() < 0.035;
+    let col = heartColor(y, glint);
+    if (isInner) col = mixRGB(col, COL_DEEP_RED, 0.35);
+    if (glint) col = brightenRGB(col, 1.08);
+
+    const sizeMult = glint ? 1.32 : isInner ? 0.78 : 0.92;
+    w.push(x, y, z, ex, ey, ez, col, slot, sizeMult);
+  }
+
+  return { data: w.finalizeAndShuffle(), particleCount: count };
+}
+
+const mRot = new Float32Array(16);
+
+function updateKinematics(timeSec: number, _explode: number, out: Float32Array): void {
+  // Double-beat pulse ("lub-dub") waveform
+  const phase = (timeSec * 1.15) % 1;
+  const lub = Math.exp(-Math.pow((phase - 0.10) / 0.07, 2));
+  const dub = 0.55 * Math.exp(-Math.pow((phase - 0.28) / 0.08, 2));
+  const scale = 1 + 0.05 * (lub + dub);
+
+  // Gentle sway so the depth of the 3D heart is visible
+  const sway = Math.sin(timeSec * 0.32) * 0.22;
+  setRotationY(mRot, sway);
+  for (let c = 0; c < 3; c++) {
+    for (let r = 0; r < 3; r++) {
+      mRot[c * 4 + r] *= scale;
+    }
+  }
+
+  // All four parts beat together; per-particle explode offsets handle separation.
+  for (let p = 0; p < 4; p++) {
+    out.set(mRot, p * 16);
+  }
+  for (let p = 4; p < 32; p++) {
+    setIdentity(out, p * 16);
+  }
+}
+
+export const heart3dModel: MechanicalModelDef = {
+  id: 'heart-3d',
+  name: '立体爱心 · 渐变粉红',
+  category: '艺术可视化 · 立体爱心',
+  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 双峰心跳脉动',
+  defaultYaw: -0.28,
+  defaultPitch: 0.08,
+  defaultZoom: 5.7,
+  accentDot: '#ff6fa5',
+  parts: PARTS,
+  buildParticles,
+  updateKinematics,
+};
