@@ -94,6 +94,10 @@ export class GestureEngine {
    * 200k-particle renderer saturates on laptops; GPU is faster per frame on strong graphics cards.
    */
   public preferredDelegate: 'GPU' | 'CPU' = 'CPU';
+  /** Label of the camera that successfully opened, for UI feedback. */
+  public activeCameraLabel = '';
+  /** Optional forced camera device id (e.g. from a future device picker). */
+  public preferredDeviceId: string | null = null;
 
   // Detection cost accounting (read & reset by the app's performance monitor)
   private detectMsSum = 0;
@@ -160,6 +164,47 @@ export class GestureEngine {
     };
   }
 
+  /**
+   * Acquire a usable camera. The OS default may be occupied by another app
+   * (NotReadableError: "Device in use"), so probe every video input and fall back
+   * to the first device that can actually deliver a stream.
+   */
+  private async acquireCameraStream(): Promise<MediaStream> {
+    const size: MediaTrackConstraints = {
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    };
+
+    const attempts: MediaStreamConstraints[] = [];
+    if (this.preferredDeviceId) {
+      attempts.push({ video: { ...size, deviceId: { exact: this.preferredDeviceId } }, audio: false });
+    }
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      for (const device of devices) {
+        if (device.kind !== 'videoinput' || device.deviceId === this.preferredDeviceId) continue;
+        attempts.push({ video: { ...size, deviceId: { exact: device.deviceId } }, audio: false });
+      }
+    } catch {
+      // Device enumeration may be unavailable; the final default attempt still applies.
+    }
+
+    attempts.push({ video: { ...size, facingMode: 'user' }, audio: false });
+
+    let lastError: unknown = null;
+    for (const constraints of attempts) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        this.activeCameraLabel = stream.getVideoTracks()[0]?.label || '默认摄像头';
+        return stream;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('无法打开任何可用摄像头');
+  }
+
   public async start(videoEl: HTMLVideoElement): Promise<void> {
     if (this.isLoading || this.isRunning) return;
     this.isLoading = true;
@@ -170,14 +215,7 @@ export class GestureEngine {
         throw new Error('当前浏览器环境不支持摄像头接口 (getUserMedia)');
       }
 
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          facingMode: 'user',
-        },
-        audio: false,
-      });
+      this.stream = await this.acquireCameraStream();
 
       videoEl.srcObject = this.stream;
       await videoEl.play();

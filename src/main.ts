@@ -1371,7 +1371,10 @@ class MechParticleApp {
       btn.classList.add('cam-live');
       label.textContent = '手势运行中';
       this.elGestureText.textContent = '已就绪 · 请伸手';
-      this.showToast('🖐️ 手势已就绪 · 👌 捏住拖动旋转 · ✌️ 剪刀手上下缩放', 3.2);
+      this.showToast(
+        `🖐️ 手势已就绪 · 摄像头：${this.gestureEngine.activeCameraLabel} · 👌 捏住拖动旋转 · ✌️ 剪刀手上下缩放`,
+        3.2
+      );
       this.syncModeUI();
     } catch (err) {
       const msg = err instanceof Error ? err.message : '无法打开摄像头';
