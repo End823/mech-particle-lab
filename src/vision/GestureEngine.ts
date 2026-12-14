@@ -164,6 +164,13 @@ export class GestureEngine {
     };
   }
 
+  private cameraPreferenceScore(label: string): number {
+    const name = label.toLowerCase();
+    if (/smart connect|virtual|obs|screen capture|phone|ip camera/.test(name)) return 0;
+    if (/integrated|built[- ]?in|internal|webcam|face|camera/.test(name)) return 3;
+    return 1;
+  }
+
   /**
    * Acquire a usable camera. The OS default may be occupied by another app
    * (NotReadableError: "Device in use"), so probe every video input and fall back
@@ -182,8 +189,15 @@ export class GestureEngine {
 
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
-      for (const device of devices) {
-        if (device.kind !== 'videoinput' || device.deviceId === this.preferredDeviceId) continue;
+      const ranked = devices
+        .filter((device) => device.kind === 'videoinput' && device.deviceId !== this.preferredDeviceId)
+        .map((device, index) => ({
+          device,
+          index,
+          score: this.cameraPreferenceScore(device.label),
+        }))
+        .sort((a, b) => b.score - a.score || a.index - b.index);
+      for (const { device } of ranked) {
         attempts.push({ video: { ...size, deviceId: { exact: device.deviceId } }, audio: false });
       }
     } catch {

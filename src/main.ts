@@ -1168,6 +1168,7 @@ class MechParticleApp {
       this.applyQualityLevel();
       return `${Math.round(count / 10000)}万`;
     });
+    void this.bindCameraPicker();
 
     $('btn-reset-cfg').addEventListener('click', () => {
       this.config = { ...DEFAULT_GESTURE_CONFIG };
@@ -1300,6 +1301,53 @@ class MechParticleApp {
     });
   }
 
+  private async bindCameraPicker(): Promise<void> {
+    const select = $('cfg-camera') as HTMLSelectElement;
+    let saved = '';
+    try {
+      saved = localStorage.getItem('mechlab.cameraDeviceId') || '';
+    } catch {
+      saved = '';
+    }
+
+    const refresh = async (): Promise<void> => {
+      let devices: MediaDeviceInfo[] = [];
+      try {
+        devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+      } catch {
+        devices = [];
+      }
+      const current = select.value || saved;
+      select.innerHTML = '<option value="">自动选择（推荐）</option>';
+      devices.forEach((device, index) => {
+        const option = document.createElement('option');
+        option.value = device.deviceId;
+        option.textContent = device.label || `摄像头 ${index + 1}`;
+        select.appendChild(option);
+      });
+      select.value = current && devices.some((d) => d.deviceId === current) ? current : '';
+      this.gestureEngine.preferredDeviceId = select.value || null;
+    };
+
+    await refresh();
+    select.addEventListener('change', () => {
+      try {
+        localStorage.setItem('mechlab.cameraDeviceId', select.value);
+      } catch {
+        // Storage may be disabled; the selection still applies for this session.
+      }
+      this.gestureEngine.preferredDeviceId = select.value || null;
+      if (this.gestureEngine.isRunning) {
+        this.gestureEngine.stop();
+        this.videoEl.classList.remove('active');
+        $('btn-camera').classList.remove('cam-live');
+        $('camera-btn-label').textContent = '开启手势';
+        void this.toggleCamera();
+      }
+    });
+    window.addEventListener('mechlab:camera-ready', () => void refresh());
+  }
+
   private bindSlider(
     inputId: string,
     labelId: string,
@@ -1371,6 +1419,7 @@ class MechParticleApp {
       btn.classList.add('cam-live');
       label.textContent = '手势运行中';
       this.elGestureText.textContent = '已就绪 · 请伸手';
+      window.dispatchEvent(new Event('mechlab:camera-ready'));
       this.showToast(
         `🖐️ 手势已就绪 · 摄像头：${this.gestureEngine.activeCameraLabel} · 👌 捏住拖动旋转 · ✌️ 剪刀手上下缩放`,
         3.2

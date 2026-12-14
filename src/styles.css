@@ -508,6 +508,20 @@ body.clean-mode #principle-card {
   cursor: pointer;
 }
 
+.camera-select {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-top: 3px;
+  padding: 4px 6px;
+  font-size: 11px;
+  color: var(--text-main);
+  background: rgba(8, 18, 28, 0.7);
+  border: 1px solid rgba(88, 213, 255, 0.25);
+  border-radius: 4px;
+  outline: none;
+  cursor: pointer;
+}
+
 .slider-num {
   font-variant-numeric: tabular-nums;
   color: var(--cyan);
