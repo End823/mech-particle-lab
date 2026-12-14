@@ -54,6 +54,16 @@ void main() {
   // Exact rigid/kinematic part transform + per-particle explode offset
   vec3 target = (u_partMatrices[idx] * vec4(a_localPos, 1.0)).xyz + a_explodeOffset * u_explode;
 
+  // Flowing tassels (matrix slot 28): each strand sways with its own phase,
+  // stronger toward the free (lower) end, producing a continuous silk ripple.
+  if (idx == 28) {
+    float hang = clamp((0.95 - a_localPos.y) / 1.9, 0.0, 1.0);
+    float ph = a_localPos.x * 5.2 + seed * 6.2831;
+    target.x += sin(u_time * 1.9 + ph) * 0.11 * hang;
+    target.z += cos(u_time * 1.5 + ph * 1.3) * 0.09 * hang;
+    target.y += sin(u_time * 1.15 + ph * 0.7) * 0.025 * hang;
+  }
+
   // Subtle breathing shimmer (greatly reduced in Crisp/Blueprint CAD modes for razor-sharp edges)
   float phase = seed * 62.8318 + u_time * (1.8 + seed * 1.4);
   target += vec3(sin(phase), cos(phase * 1.13), sin(phase * 0.77)) * (0.0026 * u_shimmerScale + 0.006 * u_morphPulse);
@@ -124,6 +134,7 @@ uniform int u_renderMode; // 0 = crisp CAD solid, 1 = CAD blueprint wireframe, 2
 uniform float u_isolate;  // 1.0 hides non-highlighted parts completely
 uniform float u_explode;  // reveal hidden inscription slot only when opened
 uniform float u_shellDissolve; // fade scattering shell so the inscription stays unobstructed
+uniform float u_glyphReveal; // time-driven 0..1 clock that writes glyphs one by one
 
 out vec3 v_color;
 out float v_alpha;
@@ -157,9 +168,15 @@ void main() {
     clipRim = smoothstep(0.095, 0.0, abs(sd));
   }
 
-  // Hidden inscription (matrix slot 20): concealed while assembled, revealed when opened/zoomed.
-  float isInscription = step(19.5, a_partMeta.x);
-  float reveal = smoothstep(0.14, 0.62, u_explode);
+  // Hidden inscription (matrix slots 20..26, one per glyph): concealed while
+  // assembled, then revealed one character at a time as the heart opens.
+  float isInscription = step(19.5, a_partMeta.x) * (1.0 - step(26.5, a_partMeta.x));
+  float isTassel = step(27.5, a_partMeta.x) * (1.0 - step(28.5, a_partMeta.x));
+  // Each glyph has its own window on a slow, time-driven clock so the words
+  // write themselves one character at a time (top line first, left to right).
+  float glyphIdx = clamp(a_partMeta.x - 20.0, 0.0, 6.0);
+  float glyphStart = glyphIdx / 7.0;
+  float reveal = smoothstep(glyphStart, glyphStart + 0.22, u_glyphReveal);
   if (isInscription > 0.5 && reveal < 0.03) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
@@ -218,10 +235,15 @@ void main() {
   }
 
   if (isInscription > 0.5) {
-    // Golden ink: slightly larger, brighter points for crisp legibility
+    // Golden ink: slightly larger, brighter points for crisp legibility.
+    // Each glyph fades in on its own window, so the two lines write themselves
+    // character by character as the heart opens.
     gl_PointSize *= mix(0.4, 1.24, reveal);
     v_color *= mix(0.62, 1.15, reveal);
     v_alpha *= mix(0.15, 1.0, reveal);
+  } else if (isTassel > 0.5) {
+    // Tassels stay visible while the heart dissolves, framing the inscription.
+    v_color *= 1.05;
   } else if (u_shellDissolve > 0.001) {
     // Heart shell particles scatter radially outward and fade away, leaving the
     // centre empty so the inscription reads cleanly with no overlapping particles.
@@ -362,8 +384,10 @@ export class ParticleEngine {
   private uRenderIsolate!: WebGLUniformLocation | null;
   private uRenderExplode!: WebGLUniformLocation | null;
   private uRenderShellDissolve!: WebGLUniformLocation | null;
+  private uRenderGlyphReveal!: WebGLUniformLocation | null;
   private lastExplode = 0;
   private lastShellDissolve = 0;
+  private glyphReveal = 0;
 
   private uReticleMvp!: WebGLUniformLocation | null;
   private uReticleColor!: WebGLUniformLocation | null;
@@ -488,6 +512,7 @@ export class ParticleEngine {
     this.uRenderIsolate = gl.getUniformLocation(this.renderProgram, 'u_isolate');
     this.uRenderExplode = gl.getUniformLocation(this.renderProgram, 'u_explode');
     this.uRenderShellDissolve = gl.getUniformLocation(this.renderProgram, 'u_shellDissolve');
+    this.uRenderGlyphReveal = gl.getUniformLocation(this.renderProgram, 'u_glyphReveal');
 
     this.uReticleMvp = gl.getUniformLocation(this.reticleProgram, 'u_mvp');
     this.uReticleColor = gl.getUniformLocation(this.reticleProgram, 'u_color');
@@ -857,8 +882,13 @@ export class ParticleEngine {
       return;
     }
     this.highlightMask.fill(0.50);
+    // Slots 20+ are model-specific overlays (heart inscription/tassels); keep
+    // them at normal brightness so part inspection never dims the hidden words.
+    for (let s = 20; s < MAX_PART_MATRICES; s++) {
+      this.highlightMask[s] = 1.0;
+    }
     for (const i of indices) {
-      if (i >= 0 && i < MAX_PART_MATRICES) {
+      if (i >= 0 && i < 20) {
         this.highlightMask[i] = 1.62;
       }
     }
@@ -974,6 +1004,14 @@ export class ParticleEngine {
   }): void {
     const gl = this.gl;
     const dt = Math.min(0.033, Math.max(0.001, opts.dt));
+
+    // Drive the heart's character-by-character writing on its own slow clock,
+    // decoupled from the fast explode easing so each glyph is clearly legible.
+    if (opts.model.id === 'heart-3d' && opts.explode > 0.14) {
+      this.glyphReveal = Math.min(1, this.glyphReveal + dt / 2.7);
+    } else {
+      this.glyphReveal = 0;
+    }
 
     if (this.morphPulse > 0.001) {
       // ~0.6 s vortex (was ~0.85 s) so a model switch reads as a response, not a wait
@@ -1123,6 +1161,7 @@ export class ParticleEngine {
     gl.uniform1f(this.uRenderIsolate, this.isolateSelected ? 1.0 : 0.0);
     gl.uniform1f(this.uRenderExplode, this.lastExplode);
     gl.uniform1f(this.uRenderShellDissolve, this.lastShellDissolve);
+    gl.uniform1f(this.uRenderGlyphReveal, this.glyphReveal);
     if (clipPlane) {
       gl.uniform4f(this.uRenderClipPlane, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
     } else {

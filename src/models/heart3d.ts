@@ -28,6 +28,15 @@ const COL_LOVE_BOT:   RGB = [0.98, 0.66, 0.18];
 // Amber / bronze shadows for the extruded sides and back (keep real volume).
 const COL_INK_SIDE:   RGB = [0.64, 0.38, 0.08];
 const COL_INK_BACK:   RGB = [0.42, 0.24, 0.05];
+// Flowing tassels: soft rose → warm gold, echoing the heart and the golden ink.
+const COL_TASSEL_TOP: RGB = [1.00, 0.66, 0.80];
+const COL_TASSEL_BOT: RGB = [1.00, 0.82, 0.42];
+
+// Matrix slots: 20..26 hold the seven glyphs (one slot each, so the shader can
+// reveal them one by one); slot 28 holds the flowing tassel ribbons.
+const INK_SLOT_BASE = 20;
+const INK_GLYPH_COUNT = 7;
+const TASSEL_SLOT = 28;
 
 const PARTS: MechanicalPartMeta[] = [
   {
@@ -98,13 +107,14 @@ const PARTS: MechanicalPartMeta[] = [
     shortTag: '散开显现 · 两行行书',
     accentColor: '#ff9ec2',
     principle:
-      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、琥珀侧壁与深铜背面三层粒子挤出成型，配合专属的摆动与俯仰，转动时可见真实厚度与明暗；聚合时完全隐藏，打开时心体粒子径向飞散、中心清空，高对比度的金黄色立体铭文在正中浮现，无遮挡、随心跳搏动。',
-    formula: 'scatter = r̂ · U(2.05, 3.35),  reveal = smoothstep(0.14, 0.62, explode)',
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、琥珀侧壁与深铜背面三层粒子挤出成型。聚合时完全隐藏；放大打开时心体粒子径向飞散、中心清空，七个字按左到右、先上后下的顺序逐个浮现，最终定格为高对比度的金黄色立体字。爱心外围另有约 5% 粒子构成流动流苏，逐条独立摆动，营造丝绸般的流动感。',
+    formula: 'glyphₖ: reveal = smoothstep(0.16 + 0.095k, 0.32 + 0.095k, explode), k = 0..6',
     specs: [
       { label: '内层占比', value: '约 14% 粒子' },
-      { label: '隐藏铭文', value: '「马若彬」+「我喜欢你」· 华文行楷 · 约 9.5% 粒子' },
+      { label: '隐藏铭文', value: '「马若彬」+「我喜欢你」· 华文行楷 · 约 10% 粒子' },
+      { label: '显现方式', value: '逐字渐进 · 左→右、上→下 · 每字间隔 0.095 展开度' },
       { label: '散开方式', value: '逐粒子沿径向向外飞散（非整块平移）' },
-      { label: '显现条件', value: '展开度 explode ≥ 0.14 起渐显，0.62 完全显现' },
+      { label: '动态流苏', value: '22 条 · 逐粒子相位摆动 · 约 5% 粒子' },
       { label: '渲染特性', value: '真实深度遮挡 + 加性辉光' },
     ],
     courses: ['计算机图形学', '机械设计', '材料力学'],
@@ -163,7 +173,11 @@ function pushExtrudedGlyphs(
   colTop: RGB,
   colBot: RGB,
   yTintLo: number,
-  yTintHi: number
+  yTintHi: number,
+  slotBase: number,
+  charCount: number,
+  nxMin: number,
+  nxMax: number
 ): void {
   const n = pts.length >> 1;
   const halfDepth = 0.15;
@@ -198,15 +212,51 @@ function pushExtrudedGlyphs(
 
     // Small in-plane jitter softens the sampled grid without blurring strokes.
     const jitter = roll < 0.66 ? 0.004 : 0.006;
+    // Assign one dedicated matrix slot per glyph so the shader can reveal them
+    // sequentially. nx is the pre-scale glyph coordinate in [nxMin, nxMax].
+    const charIdx = Math.min(charCount - 1, Math.max(0, Math.floor(((nx - nxMin) / (nxMax - nxMin)) * charCount)));
     w.push(
       x + w.rng.range(-jitter, jitter),
       y + w.rng.range(-jitter, jitter),
       z,
       0, 0, 0.16,
       col,
-      20,
+      slotBase + charIdx,
       size
     );
+  }
+}
+
+/**
+ * Flowing tassels: strands hung around the heart silhouette. Each strand's
+ * particles carry their resting position; the update shader applies a
+ * time-driven lateral sway proportional to how far down the strand they are,
+ * so the ribbons undulate like silk in a breeze. Slot TASSEL_SLOT keeps them
+ * independent of the scattering shell (they stay while the heart dissolves).
+ */
+function pushTassels(w: ParticleWriter, count: number): void {
+  const STRANDS = 22;
+  const per = Math.max(8, Math.floor(count / STRANDS));
+  for (let s = 0; s < STRANDS; s++) {
+    const theta = (s / STRANDS) * Math.PI * 2 + 0.18;
+    const dx = Math.cos(theta);
+    const dy = Math.sin(theta);
+    // Anchor just outside the heart's silhouette in the z=0 plane.
+    const r = surfaceRadius(dx, dy, 0) * 1.04;
+    const ax = dx * r;
+    const ay = CENTRE_Y + dy * r;
+    // Strands drift slightly outward while hanging predominantly downward.
+    const hangX = dx * 0.28;
+    const len = 0.52 + w.rng.next() * 0.42;
+    const phase = theta;
+    for (let i = 0; i < per; i++) {
+      const t = (i + w.rng.next() * 0.6) / per;
+      const x = ax + hangX * t * len + Math.sin(phase + t * 3.4) * 0.035 * t;
+      const y = ay - t * len;
+      const z = w.rng.range(-0.055, 0.055) * (0.35 + t);
+      const col = mixRGB(COL_TASSEL_TOP, COL_TASSEL_BOT, t);
+      w.push(x, y, z, 0, 0, 0, col, TASSEL_SLOT, 0.70 + (1 - t) * 0.34);
+    }
   }
 }
 
@@ -220,16 +270,21 @@ function buildParticles(count: number): ParticleGeometryData {
   // Extruded (3D) calligraphy: bright front + shaded sides + dim back.
   const nameCount = Math.floor(count * 0.058);
   const loveCount = Math.floor(count * 0.044);
+  const tasselCount = Math.floor(count * 0.05);
+  // 「马若彬」= 3 glyphs → slots 20..22; 「我喜欢你」= 4 glyphs → slots 23..26.
   pushExtrudedGlyphs(
     w, HEART_NAME_POINTS, nameCount, 0, 0.30, 0.52,
-    COL_NAME_TOP, COL_NAME_BOT, -0.7, 0.7
+    COL_NAME_TOP, COL_NAME_BOT, -0.7, 0.7,
+    20, 3, -1.182, 1.218
   );
   pushExtrudedGlyphs(
     w, HEART_LOVE_POINTS, loveCount, 0, -0.36, 0.50,
-    COL_LOVE_TOP, COL_LOVE_BOT, -0.6, 0.6
+    COL_LOVE_TOP, COL_LOVE_BOT, -0.6, 0.6,
+    23, 4, -0.731, 0.720
   );
+  pushTassels(w, tasselCount);
 
-  for (let i = nameCount + loveCount; i < count; i++) {
+  for (let i = nameCount + loveCount + tasselCount; i < count; i++) {
     // Uniform direction on the unit sphere
     const cz = w.rng.range(-1, 1);
     const phi = w.rng.next() * Math.PI * 2;
@@ -277,6 +332,7 @@ const mRot = new Float32Array(16);
 const mInkYaw = new Float32Array(16);
 const mInkTilt = new Float32Array(16);
 const mInk = new Float32Array(16);
+const mTassel = new Float32Array(16);
 
 function updateKinematics(timeSec: number, _explode: number, out: Float32Array): void {
   // Double-beat pulse ("lub-dub") waveform
@@ -314,14 +370,23 @@ function updateKinematics(timeSec: number, _explode: number, out: Float32Array):
       mInk[c * 4 + r] *= scale;
     }
   }
-  out.set(mInk, 20 * 16);
+  // Every glyph slot shares the inscription transform; the shader gates each
+  // slot at a different explode threshold to reveal the words one character
+  // at a time.
+  for (let s = 0; s < INK_GLYPH_COUNT; s++) {
+    out.set(mInk, (INK_SLOT_BASE + s) * 16);
+  }
+  // Tassels rotate gently with the heart; their per-particle sway is applied in
+  // the update shader using each particle's own seed.
+  setRotationY(mTassel, sway * 0.6);
+  out.set(mTassel, TASSEL_SLOT * 16);
 }
 
 export const heart3dModel: MechanicalModelDef = {
   id: 'heart-3d',
   name: '立体爱心 · 渐变粉红',
   category: '艺术可视化 · 立体爱心',
-  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 封存行书铭文 → 金黄粒子挤出立体字 → 散开显现 → 双峰心跳脉动',
+  pipeline: '隐式心形曲面 → 径向表面采样 → 粉红→红渐变着色 → 封存行书铭文 → 金黄粒子挤出立体字 → 逐字渐进显现 → 环绕流苏摆动 → 双峰心跳脉动',
   defaultYaw: -0.28,
   defaultPitch: 0.08,
   defaultZoom: 5.7,
