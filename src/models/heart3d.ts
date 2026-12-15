@@ -31,6 +31,8 @@ const COL_INK_BACK:   RGB = [0.42, 0.24, 0.05];
 // Flowing tassels: soft rose → warm gold, echoing the heart and the golden ink.
 const COL_TASSEL_TOP: RGB = [1.00, 0.66, 0.80];
 const COL_TASSEL_BOT: RGB = [1.00, 0.82, 0.42];
+// Pale water sheen on the crests of the ripple ribbons.
+const COL_TASSEL_GLINT: RGB = [1.00, 0.96, 0.99];
 
 // Matrix slots: 20..26 hold the seven glyphs (one slot each, so the shader can
 // reveal them one by one); slot 28 holds the flowing tassel ribbons.
@@ -107,15 +109,15 @@ const PARTS: MechanicalPartMeta[] = [
     shortTag: '散开显现 · 两行行书',
     accentColor: '#ff9ec2',
     principle:
-      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、琥珀侧壁与深铜背面三层粒子挤出成型。聚合时完全隐藏；放大打开时整颗爱心先如模型切换般涡旋炸开（与切换模型同源的宇宙涡旋力），随后心体粒子径向飞散、中心清空，七个字按左到右、先上后下的顺序逐个浮现，最终定格为高对比度的金黄色立体字。铭文与流苏豁免涡旋，保证字样始终清晰。爱心外围另有约 9% 粒子构成 38 条流动流苏，逐条独立大幅摆动，营造丝绸般的流动感。',
-    formula: 'vortex: acc += (swirlDir·(13+13·seed) + r̂·7·(seed−0.3))·burst;  glyphₖ: reveal = smoothstep(k/7, k/7+0.22, glyphClock)',
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、琥珀侧壁与深铜背面三层粒子挤出成型。聚合时完全隐藏；放大打开时整颗爱心先如模型切换般涡旋炸开（与切换模型同源的宇宙涡旋力），随后心体粒子径向飞散、中心清空，七个字按左到右、先上后下的顺序逐个浮现，最终定格为高对比度的金黄色立体字。铭文与流苏豁免涡旋，保证字样始终清晰；心体散开后彻底淡出，字区无雾霭遮挡。爱心外围另有约 9% 粒子构成 38 条水纹流苏：每条沿链承载一列正弦波纹，波峰随时间向下传播并伴有粼粼水光，丝带柔顺弯曲而非僵直锥形，上部流苏收短以避开铭文。',
+    formula: 'crest = y·5.5 + t·2.4 + strandPh;  rippleₓ = sin(crest)·amp(hang)',
     specs: [
       { label: '内层占比', value: '约 14% 粒子' },
       { label: '隐藏铭文', value: '「马若彬」+「我喜欢你」· 华文行楷 · 约 10% 粒子' },
       { label: '显现方式', value: '逐字渐进 · 左→右、上→下 · 每字间隔 0.095 展开度' },
-      { label: '散开方式', value: '逐粒子沿径向向外飞散（非整块平移）' },
-      { label: '动态流苏', value: '38 条 · 逐粒子相位摆动 · 约 9% 粒子 · 摆幅 ×2' },
-      { label: '渲染特性', value: '真实深度遮挡 + 加性辉光' },
+      { label: '散开方式', value: '涡旋炸开 → 径向飞散 → 彻底淡出（字区零遮挡）' },
+      { label: '动态流苏', value: '38 条正弦波纹丝带 · 波峰向下行进 · 约 9% 粒子' },
+      { label: '渲染特性', value: '真实深度遮挡 + 加性辉光 + 水光明暗调制' },
     ],
     courses: ['计算机图形学', '机械设计', '材料力学'],
   },
@@ -228,11 +230,11 @@ function pushExtrudedGlyphs(
 }
 
 /**
- * Flowing tassels: strands hung around the heart silhouette. Each strand's
- * particles carry their resting position; the update shader applies a
- * time-driven lateral sway proportional to how far down the strand they are,
- * so the ribbons undulate like silk in a breeze. Slot TASSEL_SLOT keeps them
- * independent of the scattering shell (they stay while the heart dissolves).
+ * Water-ripple tassels: strands hung around the heart silhouette, shaped as
+ * travelling sine-wave ribbons rather than straight conical fringes. Each
+ * particle carries a phase encoded in its sizeSeed so the update shader can
+ * advance a crest smoothly down the strand (a real water wave, not a rigid
+ * sway). Slot TASSEL_SLOT keeps them independent of the scattering shell.
  */
 function pushTassels(w: ParticleWriter, count: number): void {
   const STRANDS = 38;
@@ -241,21 +243,32 @@ function pushTassels(w: ParticleWriter, count: number): void {
     const theta = (s / STRANDS) * Math.PI * 2 + 0.18;
     const dx = Math.cos(theta);
     const dy = Math.sin(theta);
-    // Anchor just outside the heart's silhouette in the z=0 plane.
-    const r = surfaceRadius(dx, dy, 0) * 1.04;
+    // Anchor further outside the silhouette; upper strands shortened so the
+    // fringe never drapes across the two inscription lines in the centre.
+    const r = surfaceRadius(dx, dy, 0) * (dy > 0.15 ? 1.16 : 1.06);
     const ax = dx * r;
     const ay = CENTRE_Y + dy * r;
-    // Strands drift slightly outward while hanging predominantly downward.
-    const hangX = dx * 0.32;
-    const len = 0.56 + w.rng.next() * 0.44;
-    const phase = theta;
+    const hangX = dx * 0.34;
+    // Upper strands stay short; lower/side strands form the long flowing veil.
+    const len = (dy > 0.15 ? 0.34 : 0.60) + w.rng.next() * (dy > 0.15 ? 0.22 : 0.44);
+    const phase = theta * 2.0 + w.rng.range(-0.3, 0.3);
     for (let i = 0; i < per; i++) {
       const t = (i + w.rng.next() * 0.6) / per;
-      const x = ax + hangX * t * len + Math.sin(phase + t * 3.4) * 0.05 * t;
+      // In-plane ripple + depth ripple: a sine ribbon with a travelling crest.
+      const wave = Math.sin(phase + t * 5.6);
+      const x = ax + hangX * t * len + wave * 0.085 * t;
       const y = ay - t * len;
-      const z = w.rng.range(-0.055, 0.055) * (0.35 + t);
-      const col = mixRGB(COL_TASSEL_TOP, COL_TASSEL_BOT, t);
-      w.push(x, y, z, 0, 0, 0, col, TASSEL_SLOT, 0.70 + (1 - t) * 0.34);
+      const z = Math.cos(phase * 1.3 + t * 6.2) * 0.075 * t + w.rng.range(-0.018, 0.018);
+      // Water sheen: pale highlight on wave crests, rose-gold in the troughs.
+      const sheen = 0.5 + 0.5 * wave;
+      const col = mixRGB(
+        mixRGB(COL_TASSEL_TOP, COL_TASSEL_BOT, t),
+        COL_TASSEL_GLINT,
+        0.28 * sheen
+      );
+      // Taper to a soft point at the free end (no hard conical tip).
+      const size = (0.52 + (1 - t) * 0.40) * (0.45 + 0.55 * Math.sin(Math.PI * (0.08 + 0.92 * (1 - t))));
+      w.push(x, y, z, 0, 0, 0, col, TASSEL_SLOT, size, 0.035);
     }
   }
 }

@@ -55,14 +55,20 @@ void main() {
   // Exact rigid/kinematic part transform + per-particle explode offset
   vec3 target = (u_partMatrices[idx] * vec4(a_localPos, 1.0)).xyz + a_explodeOffset * u_explode;
 
-  // Flowing tassels (matrix slot 28): each strand sways with its own phase,
-  // stronger toward the free (lower) end, producing a continuous silk ripple.
+  // Water-ripple tassels (matrix slot 28): a coherent wave CREST travels down
+  // each strand over time. Phase comes from the particle's position along the
+  // strand (not a per-particle random seed), so neighbours move together and
+  // the fringe reads as flowing water rather than independent jitter.
   if (idx == 28) {
     float hang = clamp((0.95 - a_localPos.y) / 1.9, 0.0, 1.0);
-    float ph = a_localPos.x * 5.2 + seed * 6.2831;
-    target.x += sin(u_time * 1.9 + ph) * 0.22 * hang;
-    target.z += cos(u_time * 1.5 + ph * 1.3) * 0.18 * hang;
-    target.y += sin(u_time * 1.15 + ph * 0.7) * 0.05 * hang;
+    // Per-strand offset from its angular anchor keeps adjacent strands phase-shifted.
+    float strandPh = atan(a_localPos.z, a_localPos.x) * 2.0;
+    // +u_time term makes the crest migrate toward -y (down the hanging strand).
+    float crest = a_localPos.y * 5.5 + u_time * 2.4 + strandPh;
+    float amp = 0.10 + 0.11 * hang;
+    target.x += sin(crest) * amp;
+    target.z += cos(crest * 1.08 + strandPh) * amp * 0.72;
+    target.y += sin(crest * 0.9) * 0.035 * hang;
   }
 
   // Subtle breathing shimmer (greatly reduced in Crisp/Blueprint CAD modes for razor-sharp edges)
@@ -259,13 +265,19 @@ void main() {
     v_alpha *= mix(0.15, 1.0, reveal);
   } else if (isTassel > 0.5) {
     // Tassels stay visible while the heart dissolves, framing the inscription.
-    v_color *= 1.05;
+    // A travelling luminance ripple along the strand gives a wet, water-like sheen.
+    float sheen = 0.86 + 0.32 * sin(a_pos.y * 5.5 + u_time * 2.4 + atan(a_pos.z, a_pos.x) * 2.0);
+    v_color *= 1.05 * sheen;
   } else if (u_shellDissolve > 0.001) {
-    // Heart shell particles scatter radially outward and fade away, leaving the
-    // centre empty so the inscription reads cleanly with no overlapping particles.
-    float fade = 1.0 - 0.93 * smoothstep(0.12, 0.66, u_shellDissolve);
+    // Heart shell particles must vanish almost completely: even a faint 7%
+    // haze of ~160k particles piles up into a purple cloud over the golden words.
+    // Fade to ~0 and clear the central text zone first via a radial mask.
+    float k = smoothstep(0.12, 0.60, u_shellDissolve);
+    float centreDist = length(a_pos.xy);
+    float centreMask = mix(0.35, 1.0, smoothstep(0.30, 1.15, centreDist));
+    float fade = (1.0 - 0.995 * k) * mix(1.0, centreMask, k);
     v_alpha *= fade;
-    gl_PointSize *= mix(1.0, 0.72, smoothstep(0.12, 0.66, u_shellDissolve));
+    gl_PointSize *= mix(1.0, 0.55, k);
   }
 }
 `;
