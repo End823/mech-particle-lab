@@ -107,14 +107,14 @@ const PARTS: MechanicalPartMeta[] = [
     shortTag: '散开显现 · 两行行书',
     accentColor: '#ff9ec2',
     principle:
-      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、琥珀侧壁与深铜背面三层粒子挤出成型。聚合时完全隐藏；放大打开时心体粒子径向飞散、中心清空，七个字按左到右、先上后下的顺序逐个浮现，最终定格为高对比度的金黄色立体字。爱心外围另有约 5% 粒子构成流动流苏，逐条独立摆动，营造丝绸般的流动感。',
+      '在表面壳层之外，另有少量粒子填充心体内部，透过 Z-Buffer 深度遮挡隐约发光，赋予心形真实的体积感而非单层薄壳。约 10% 的粒子以华文行楷点阵封存「马若彬 · 我喜欢你」两行铭文：每个字形由明亮正面、琥珀侧壁与深铜背面三层粒子挤出成型。聚合时完全隐藏；放大打开时心体粒子径向飞散、中心清空，七个字按左到右、先上后下的顺序逐个浮现，最终定格为高对比度的金黄色立体字。爱心外围另有约 9% 粒子构成 38 条流动流苏，逐条独立大幅摆动，营造丝绸般的流动感。',
     formula: 'glyphₖ: reveal = smoothstep(0.16 + 0.095k, 0.32 + 0.095k, explode), k = 0..6',
     specs: [
       { label: '内层占比', value: '约 14% 粒子' },
       { label: '隐藏铭文', value: '「马若彬」+「我喜欢你」· 华文行楷 · 约 10% 粒子' },
       { label: '显现方式', value: '逐字渐进 · 左→右、上→下 · 每字间隔 0.095 展开度' },
       { label: '散开方式', value: '逐粒子沿径向向外飞散（非整块平移）' },
-      { label: '动态流苏', value: '22 条 · 逐粒子相位摆动 · 约 5% 粒子' },
+      { label: '动态流苏', value: '38 条 · 逐粒子相位摆动 · 约 9% 粒子 · 摆幅 ×2' },
       { label: '渲染特性', value: '真实深度遮挡 + 加性辉光' },
     ],
     courses: ['计算机图形学', '机械设计', '材料力学'],
@@ -235,7 +235,7 @@ function pushExtrudedGlyphs(
  * independent of the scattering shell (they stay while the heart dissolves).
  */
 function pushTassels(w: ParticleWriter, count: number): void {
-  const STRANDS = 22;
+  const STRANDS = 38;
   const per = Math.max(8, Math.floor(count / STRANDS));
   for (let s = 0; s < STRANDS; s++) {
     const theta = (s / STRANDS) * Math.PI * 2 + 0.18;
@@ -246,12 +246,12 @@ function pushTassels(w: ParticleWriter, count: number): void {
     const ax = dx * r;
     const ay = CENTRE_Y + dy * r;
     // Strands drift slightly outward while hanging predominantly downward.
-    const hangX = dx * 0.28;
-    const len = 0.52 + w.rng.next() * 0.42;
+    const hangX = dx * 0.32;
+    const len = 0.56 + w.rng.next() * 0.44;
     const phase = theta;
     for (let i = 0; i < per; i++) {
       const t = (i + w.rng.next() * 0.6) / per;
-      const x = ax + hangX * t * len + Math.sin(phase + t * 3.4) * 0.035 * t;
+      const x = ax + hangX * t * len + Math.sin(phase + t * 3.4) * 0.05 * t;
       const y = ay - t * len;
       const z = w.rng.range(-0.055, 0.055) * (0.35 + t);
       const col = mixRGB(COL_TASSEL_TOP, COL_TASSEL_BOT, t);
@@ -270,7 +270,7 @@ function buildParticles(count: number): ParticleGeometryData {
   // Extruded (3D) calligraphy: bright front + shaded sides + dim back.
   const nameCount = Math.floor(count * 0.058);
   const loveCount = Math.floor(count * 0.044);
-  const tasselCount = Math.floor(count * 0.05);
+  const tasselCount = Math.floor(count * 0.09);
   // 「马若彬」= 3 glyphs → slots 20..22; 「我喜欢你」= 4 glyphs → slots 23..26.
   pushExtrudedGlyphs(
     w, HEART_NAME_POINTS, nameCount, 0, 0.30, 0.52,

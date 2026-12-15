@@ -59,9 +59,9 @@ void main() {
   if (idx == 28) {
     float hang = clamp((0.95 - a_localPos.y) / 1.9, 0.0, 1.0);
     float ph = a_localPos.x * 5.2 + seed * 6.2831;
-    target.x += sin(u_time * 1.9 + ph) * 0.11 * hang;
-    target.z += cos(u_time * 1.5 + ph * 1.3) * 0.09 * hang;
-    target.y += sin(u_time * 1.15 + ph * 0.7) * 0.025 * hang;
+    target.x += sin(u_time * 1.9 + ph) * 0.22 * hang;
+    target.z += cos(u_time * 1.5 + ph * 1.3) * 0.18 * hang;
+    target.y += sin(u_time * 1.15 + ph * 0.7) * 0.05 * hang;
   }
 
   // Subtle breathing shimmer (greatly reduced in Crisp/Blueprint CAD modes for razor-sharp edges)
