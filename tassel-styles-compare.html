@@ -100,7 +100,7 @@
 <header>
   <div class="eyebrow">Tassel Style Study / 04 Variants</div>
   <h1>流苏风格对比</h1>
-  <p class="lead">同一颗爱心、同一段铭文，四种垂饰方案并排呈现。<b>点击任意卡片可放大单看</b>；选定后我再落到粒子引擎里替换当前方案。当前生效的是方案 A「柔摆流苏」（已按你的要求移除水纹效果）。</p>
+  <p class="lead"><b>当前引擎已移除全部流苏</b>，爱心为纯净壳层 + 逐字显现铭文。本页保留四种垂饰风格作为存档参考，随时可恢复其中任一方案；点击任意卡片可放大单看。</p>
 </header>
 
 <main class="grid" id="grid"></main>
@@ -132,10 +132,10 @@
 <script>
 const STYLES = [
   {
-    id: 'A', name: '柔摆流苏', tag: '当前方案',
-    desc: '38 条丝带，整条以锚点为轴缓慢自然摆动、摆幅向末端递增，粉金柔和渐变、无水纹无高光。与现有引擎完全一致，克制且不抢铭文。',
+    id: 'A', name: '柔摆流苏', tag: '可恢复',
+    desc: '38 条丝带，整条以锚点为轴缓慢自然摆动、摆幅向末端递增，粉金柔和渐变、无水纹无高光。风格克制、不抢铭文。',
     specs: [['条数','38'], ['摆幅','中'], ['主色','粉→金'], ['关键词','自然摆动']],
-    current: true, draw: drawWater
+    draw: drawWater
   },
   {
     id: 'B', name: '焰羽流苏', tag: '热烈',
@@ -324,7 +324,7 @@ const cards = STYLES.map((s, i) => {
   const el = document.createElement('article');
   el.className = 'card' + (s.current ? ' current' : '');
   el.innerHTML = `
-    <div class="badge ${s.current ? 'hot' : ''}">${s.current ? '● 当前生效' : '方案 ' + s.id}</div>
+    <div class="badge ${s.current ? 'hot' : ''}">${s.current ? '● 当前生效' : '方案 ' + s.id + ' · 存档'}</div>
     <canvas></canvas>
     <div class="meta">
       <div class="title-row"><div class="title">${s.name}</div><div class="tag">${s.tag}</div></div>

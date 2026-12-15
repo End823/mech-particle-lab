@@ -55,26 +55,12 @@ void main() {
   // Exact rigid/kinematic part transform + per-particle explode offset
   vec3 target = (u_partMatrices[idx] * vec4(a_localPos, 1.0)).xyz + a_explodeOffset * u_explode;
 
-  // Soft-sway tassels (matrix slot 28): a slow, uniform pendulum drift with no
-  // travelling wave crest. Phase comes only from the strand's angular anchor,
-  // so every particle on one strand swings together as a calm, natural ribbon.
-  if (idx == 28) {
-    float hang = clamp((0.95 - a_localPos.y) / 1.9, 0.0, 1.0);
-    // Per-strand offset from its angular anchor keeps adjacent strands loosely offset.
-    float strandPh = atan(a_localPos.z, a_localPos.x) * 2.0;
-    // Gentle sway: amplitude grows toward the free end, no along-strand phase term.
-    float sway = sin(u_time * 1.15 + strandPh) * (0.055 + 0.095 * hang);
-    target.x += sway;
-    target.z += cos(u_time * 0.92 + strandPh) * (0.035 + 0.06 * hang);
-    target.y += sin(u_time * 1.15 + strandPh) * 0.018 * hang;
-  }
-
   // Subtle breathing shimmer (greatly reduced in Crisp/Blueprint CAD modes for razor-sharp edges)
   float phase = seed * 62.8318 + u_time * (1.8 + seed * 1.4);
   target += vec3(sin(phase), cos(phase * 1.13), sin(phase * 0.77)) * (0.0026 * u_shimmerScale + 0.006 * u_morphPulse);
 
   // Heart-only vortex: same cosmic swirl as a model switch, but confined to the
-  // four heart-shell slots (0..3) so the inscription/tassels stay legible.
+  // four heart-shell slots (0..3) so the inscription stays legible.
   float heartBurst = (idx <= 3 && u_heartBurst > 0.01) ? u_heartBurst : 0.0;
   float chaos = max(u_morphPulse, heartBurst);
 
@@ -191,7 +177,6 @@ void main() {
   // Hidden inscription (matrix slots 20..26, one per glyph): concealed while
   // assembled, then revealed one character at a time as the heart opens.
   float isInscription = step(19.5, a_partMeta.x) * (1.0 - step(26.5, a_partMeta.x));
-  float isTassel = step(27.5, a_partMeta.x) * (1.0 - step(28.5, a_partMeta.x));
   // Each glyph has its own window on a slow, time-driven clock so the words
   // write themselves one character at a time (top line first, left to right).
   float glyphIdx = clamp(a_partMeta.x - 20.0, 0.0, 6.0);
@@ -261,10 +246,6 @@ void main() {
     gl_PointSize *= mix(0.4, 1.24, reveal);
     v_color *= mix(0.62, 1.15, reveal);
     v_alpha *= mix(0.15, 1.0, reveal);
-  } else if (isTassel > 0.5) {
-    // Tassels stay visible while the heart dissolves, framing the inscription.
-    // Plain steady brightness — no travelling luminance ripple / water sheen.
-    v_color *= 1.02;
   } else if (u_shellDissolve > 0.001) {
     // Heart shell particles must vanish almost completely: even a faint 7%
     // haze of ~160k particles piles up into a purple cloud over the golden words.
@@ -907,7 +888,7 @@ export class ParticleEngine {
   /**
    * Fire the heart-only vortex: the whole heart swirls apart exactly like a
    * model switch, then settles into the radial dissolve that reveals the words.
-   * Only affects heart-shell slots; inscription/tassels are exempt.
+   * Only affects heart-shell slots; the inscription is exempt.
    */
   public triggerHeartBurst(): void {
     this.heartBurst = 1.0;
@@ -919,7 +900,7 @@ export class ParticleEngine {
       return;
     }
     this.highlightMask.fill(0.50);
-    // Slots 20+ are model-specific overlays (heart inscription/tassels); keep
+    // Slots 20+ are model-specific overlays (heart inscription); keep
     // them at normal brightness so part inspection never dims the hidden words.
     for (let s = 20; s < MAX_PART_MATRICES; s++) {
       this.highlightMask[s] = 1.0;
