@@ -55,20 +55,18 @@ void main() {
   // Exact rigid/kinematic part transform + per-particle explode offset
   vec3 target = (u_partMatrices[idx] * vec4(a_localPos, 1.0)).xyz + a_explodeOffset * u_explode;
 
-  // Water-ripple tassels (matrix slot 28): a coherent wave CREST travels down
-  // each strand over time. Phase comes from the particle's position along the
-  // strand (not a per-particle random seed), so neighbours move together and
-  // the fringe reads as flowing water rather than independent jitter.
+  // Soft-sway tassels (matrix slot 28): a slow, uniform pendulum drift with no
+  // travelling wave crest. Phase comes only from the strand's angular anchor,
+  // so every particle on one strand swings together as a calm, natural ribbon.
   if (idx == 28) {
     float hang = clamp((0.95 - a_localPos.y) / 1.9, 0.0, 1.0);
-    // Per-strand offset from its angular anchor keeps adjacent strands phase-shifted.
+    // Per-strand offset from its angular anchor keeps adjacent strands loosely offset.
     float strandPh = atan(a_localPos.z, a_localPos.x) * 2.0;
-    // +u_time term makes the crest migrate toward -y (down the hanging strand).
-    float crest = a_localPos.y * 5.5 + u_time * 2.4 + strandPh;
-    float amp = 0.10 + 0.11 * hang;
-    target.x += sin(crest) * amp;
-    target.z += cos(crest * 1.08 + strandPh) * amp * 0.72;
-    target.y += sin(crest * 0.9) * 0.035 * hang;
+    // Gentle sway: amplitude grows toward the free end, no along-strand phase term.
+    float sway = sin(u_time * 1.15 + strandPh) * (0.055 + 0.095 * hang);
+    target.x += sway;
+    target.z += cos(u_time * 0.92 + strandPh) * (0.035 + 0.06 * hang);
+    target.y += sin(u_time * 1.15 + strandPh) * 0.018 * hang;
   }
 
   // Subtle breathing shimmer (greatly reduced in Crisp/Blueprint CAD modes for razor-sharp edges)
@@ -265,9 +263,8 @@ void main() {
     v_alpha *= mix(0.15, 1.0, reveal);
   } else if (isTassel > 0.5) {
     // Tassels stay visible while the heart dissolves, framing the inscription.
-    // A travelling luminance ripple along the strand gives a wet, water-like sheen.
-    float sheen = 0.86 + 0.32 * sin(a_pos.y * 5.5 + u_time * 2.4 + atan(a_pos.z, a_pos.x) * 2.0);
-    v_color *= 1.05 * sheen;
+    // Plain steady brightness — no travelling luminance ripple / water sheen.
+    v_color *= 1.02;
   } else if (u_shellDissolve > 0.001) {
     // Heart shell particles must vanish almost completely: even a faint 7%
     // haze of ~160k particles piles up into a purple cloud over the golden words.

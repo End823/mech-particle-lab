@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>流苏风格对比 · 粒子爱心</title>
+<style>
+  :root {
+    --bg: #0b0a10;
+    --panel: #15131d;
+    --line: #2a2636;
+    --text: #f3edf5;
+    --muted: #9a92a8;
+    --accent: #ff8fb8;
+    --gold: #ffd36e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    padding: 32px clamp(16px, 4vw, 56px) 64px;
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(255,120,170,.10), transparent 60%),
+      radial-gradient(800px 480px at 88% 0%, rgba(120,150,255,.09), transparent 60%),
+      var(--bg);
+  }
+  header { max-width: 1400px; margin: 0 auto 26px; }
+  .eyebrow { color: var(--accent); font-size: 12px; letter-spacing: .22em; text-transform: uppercase; margin-bottom: 10px; }
+  h1 { font-size: clamp(24px, 3vw, 36px); margin: 0 0 10px; font-weight: 650; letter-spacing: .02em; }
+  .lead { color: var(--muted); font-size: 14px; line-height: 1.8; margin: 0; }
+  .lead b { color: var(--gold); font-weight: 600; }
+
+  .grid {
+    max-width: 1400px; margin: 0 auto;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px;
+  }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    position: relative; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 18px; overflow: hidden; cursor: zoom-in;
+    transition: border-color .25s, transform .25s, box-shadow .25s;
+  }
+  .card:hover { border-color: #554a68; transform: translateY(-3px); box-shadow: 0 16px 40px rgba(0,0,0,.45); }
+  .card.current { border-color: rgba(255,143,184,.55); }
+  .card canvas { display: block; width: 100%; height: 330px; }
+  @media (max-width: 900px) { .card canvas { height: 290px; } }
+
+  .badge {
+    position: absolute; top: 14px; left: 14px; z-index: 2;
+    padding: 5px 10px; border-radius: 999px; font-size: 11px; letter-spacing: .06em;
+    background: rgba(12,10,18,.72); border: 1px solid var(--line); color: var(--muted);
+    backdrop-filter: blur(6px);
+  }
+  .badge.hot { color: #ff9dc0; border-color: rgba(255,143,184,.45); }
+
+  .meta { padding: 16px 20px 20px; border-top: 1px solid var(--line); }
+  .title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .title { font-size: 17px; font-weight: 650; }
+  .tag { font-size: 11px; color: var(--muted); }
+  .desc { color: var(--muted); font-size: 13px; line-height: 1.7; margin: 8px 0 14px; }
+  .specs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .spec {
+    font-size: 11px; color: #cfc6da; padding: 5px 9px; border-radius: 7px;
+    background: #201d2a; border: 1px solid #2d2939;
+  }
+  .spec i { font-style: normal; color: var(--muted); margin-right: 5px; }
+
+  .table-wrap { max-width: 1400px; margin: 30px auto 0; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 720px; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; letter-spacing: .05em; }
+  td:first-child { color: var(--text); font-weight: 600; }
+  tr:hover td { background: rgba(255,255,255,.018); }
+
+  .modal {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    align-items: center; justify-content: center; padding: 24px;
+    background: rgba(5,4,8,.86); backdrop-filter: blur(10px);
+  }
+  .modal.open { display: flex; }
+  .modal-inner {
+    width: min(860px, 96vw); background: var(--panel); border: 1px solid #3a344a;
+    border-radius: 20px; overflow: hidden; box-shadow: 0 30px 90px rgba(0,0,0,.7);
+  }
+  .modal canvas { display: block; width: 100%; height: min(66vh, 560px); }
+  .modal-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; border-top: 1px solid var(--line); }
+  .modal-bar strong { font-size: 16px; }
+  .modal-bar span { color: var(--muted); font-size: 12px; }
+  .close {
+    background: #262231; color: var(--text); border: 1px solid #393348; border-radius: 9px;
+    padding: 8px 14px; cursor: pointer; font-size: 13px;
+  }
+  .close:hover { background: #322c40; }
+  .hint { text-align: center; color: var(--muted); font-size: 12px; margin-top: 26px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">Tassel Style Study / 04 Variants</div>
+  <h1>流苏风格对比</h1>
+  <p class="lead">同一颗爱心、同一段铭文，四种垂饰方案并排呈现。<b>点击任意卡片可放大单看</b>；选定后我再落到粒子引擎里替换当前方案。当前生效的是方案 A「柔摆流苏」（已按你的要求移除水纹效果）。</p>
+</header>
+
+<main class="grid" id="grid"></main>
+
+<section class="table-wrap">
+  <table>
+    <thead><tr><th>方案</th><th>条数 / 密度</th><th>摆幅</th><th>配色</th><th>动态语言</th><th>适配气质</th></tr></thead>
+    <tbody>
+      <tr><td>A 柔摆流苏</td><td>38 条 / 中</td><td>中</td><td>粉 → 金柔和渐变</td><td>整条自然摆动、末端摆幅递增</td><td>柔和、浪漫、克制</td></tr>
+      <tr><td>B 焰羽流苏</td><td>54 条 / 中高</td><td>大</td><td>橙红 → 金 + 飞散火星</td><td>湍流上浮、末端迸射</td><td>热烈、灵动、有力量感</td></tr>
+      <tr><td>C 星河垂帘</td><td>72 条 / 高</td><td>小</td><td>冷蓝紫 → 银白</td><td>缓慢摇曳、星芒闪烁</td><td>清冷、梦幻、精致</td></tr>
+      <tr><td>D 珠链流苏</td><td>24 条 / 低</td><td>最大</td><td>暖金 → 玫瑰金</td><td>整链钟摆式摆动、珠光高光</td><td>华丽、端庄、垂坠感强</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<p class="hint">说明：以上为高保真 Canvas 预览，用于确认风格方向；落地到 WebGL 粒子引擎后会保留对应的运动与配色逻辑。</p>
+
+<div class="modal" id="modal">
+  <div class="modal-inner">
+    <canvas id="modalCanvas"></canvas>
+    <div class="modal-bar">
+      <div><strong id="modalTitle"></strong><br /><span id="modalDesc"></span></div>
+      <button class="close" id="closeBtn">关闭 · Esc</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STYLES = [
+  {
+    id: 'A', name: '柔摆流苏', tag: '当前方案',
+    desc: '38 条丝带，整条以锚点为轴缓慢自然摆动、摆幅向末端递增，粉金柔和渐变、无水纹无高光。与现有引擎完全一致，克制且不抢铭文。',
+    specs: [['条数','38'], ['摆幅','中'], ['主色','粉→金'], ['关键词','自然摆动']],
+    current: true, draw: drawWater
+  },
+  {
+    id: 'B', name: '焰羽流苏', tag: '热烈',
+    desc: '54 条细羽，橙色湍流向上翻卷，末端持续迸出金色火星。整体更有生命力，但视觉噪声最高。',
+    specs: [['条数','54'], ['摆幅','大'], ['主色','橙红→金'], ['关键词','湍流 / 火星']],
+    draw: drawFlame
+  },
+  {
+    id: 'C', name: '星河垂帘', tag: '清冷',
+    desc: '72 条极细冷色帘丝，缓慢摇曳，沿帘点缀闪烁星芒。密度最高但单粒子最轻，气质最梦幻。',
+    specs: [['条数','72'], ['摆幅','小'], ['主色','蓝紫→银'], ['关键词','星芒 / 缓摆']],
+    draw: drawGalaxy
+  },
+  {
+    id: 'D', name: '珠链流苏', tag: '华丽',
+    desc: '24 条串珠，整链绕锚点做大角度钟摆，珠体带暖金高光。垂坠感与体积感最强，风格偏端庄。',
+    specs: [['条数','24'], ['摆幅','最大'], ['主色','金→玫瑰金'], ['关键词','钟摆 / 珠光']],
+    draw: drawPearls
+  }
+];
+
+/* ---------- shared helpers ---------- */
+const TAU = Math.PI * 2;
+function rand(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+function mix(a, b, t) { return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t]; }
+function css(c, a) { return `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`; }
+function heartPoint(theta, R) {
+  const s = Math.sin(theta);
+  return {
+    x: (16 * s * s * s / 17) * R,
+    y: -(13*Math.cos(theta) - 5*Math.cos(2*theta) - 2*Math.cos(3*theta) - Math.cos(4*theta)) / 17 * R
+  };
+}
+function dot(ctx, x, y, r, col, a) {
+  ctx.fillStyle = css(col, a);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+}
+function drawShell(ctx, cx, cy, R, time) {
+  ctx.globalCompositeOperation = 'lighter';
+  const pcol = [255, 132, 172];
+  for (let i = 0; i < 190; i++) {
+    const th = i / 190 * TAU;
+    const p = heartPoint(th, R);
+    const pulse = 0.85 + 0.15 * Math.sin(time * 2.2 + i * 0.05);
+    dot(ctx, cx + p.x, cy + p.y, 1.05 * pulse, pcol, 0.14 * pulse);
+  }
+  // faint inner fill so the silhouette reads without covering the inscription
+  for (let i = 0; i < 260; i++) {
+    const th = rand(i * 3.1) * TAU;
+    const rad = Math.sqrt(rand(i * 7.7)) * 0.88;
+    const p = heartPoint(th, R * rad);
+    dot(ctx, cx + p.x, cy + p.y, 0.8, [255,168,196], 0.055);
+  }
+}
+
+/* ---------- A: soft sway (current implementation, no water ripple) ---------- */
+function drawWater(ctx, cx, cy, R, time) {
+  drawShell(ctx, cx, cy, R, time);
+  const STRANDS = 38, PER = 22;
+  for (let s = 0; s < STRANDS; s++) {
+    const theta = (s / STRANDS) * TAU + 0.18;
+    const p = heartPoint(theta, R);
+    const upper = p.y < -0.10 * R;
+    const dx = p.x / R;
+    const L = (upper ? 0.30 : 0.62) * R * (0.78 + rand(s * 5) * 0.44);
+    const phase = theta * 2 + (rand(s * 11) - 0.5) * 0.5;
+    // Whole strand swings as one; amplitude grows toward the free end.
+    const swing = Math.sin(time * 1.15 + phase) * (0.055 + 0.095);
+    for (let i = 0; i < PER; i++) {
+      const f = (i + 0.6) / PER;
+      const arc = Math.sin(Math.PI * f) * f * Math.sin(phase) * 0.05;
+      const x = cx + p.x + dx * 0.32 * L * f + (swing + arc) * L * f;
+      const y = cy + p.y + L * f;
+      const col = mix([255,168,204],[255,209,107],f);
+      dot(ctx, x, y, (1.15 + (1 - f) * 0.75), col, 0.62 * (1 - 0.28 * f));
+    }
+  }
+}
+
+/* ---------- B: flame feathers ---------- */
+function drawFlame(ctx, cx, cy, R, time) {
+  drawShell(ctx, cx, cy, R, time);
+  const STRANDS = 54, PER = 18;
+  for (let s = 0; s < STRANDS; s++) {
+    const theta = (s / STRANDS) * TAU + 0.1;
+    const p = heartPoint(theta, R);
+    const upper = p.y < -0.10 * R;
+    const dx = p.x / R;
+    const L = (upper ? 0.26 : 0.55) * R * (0.7 + rand(s * 13) * 0.6);
+    const phase = theta * 3 + rand(s * 17) * 2;
+    for (let i = 0; i < PER; i++) {
+      const f = (i + 0.5) / PER;
+      const turb = Math.sin(time * 3.1 + phase + f * 8.5);
+      const lift = Math.abs(Math.sin(time * 4 + phase * 1.7 + f * 5));
+      const x = cx + p.x + dx * 0.34 * L * f + turb * (0.03 + 0.065 * f) * R;
+      const y = cy + p.y + L * f - lift * 0.045 * R * f;
+      const flick = 0.55 + 0.45 * Math.sin(time * 7 + phase * 2 + i * 1.3);
+      const col = mix(mix([255,88,62],[255,150,78],f), [255,224,126], f * 0.8);
+      dot(ctx, x, y, (0.95 + (1 - f) * 0.85) * (0.8 + 0.2 * flick), col, 0.55 * (1 - 0.4 * f));
+      if (i > PER - 5 && rand(s * 31 + i) > 0.45) {
+        const sp = rand(s * 37 + i) * TAU + time * 1.4;
+        dot(ctx, x + Math.cos(sp) * 4, y + Math.sin(sp) * 5, 0.7, [255,232,150], 0.45 * flick);
+      }
+    }
+  }
+}
+
+/* ---------- C: galaxy curtain ---------- */
+function drawGalaxy(ctx, cx, cy, R, time) {
+  drawShell(ctx, cx, cy, R, time);
+  const STRANDS = 72, PER = 16;
+  for (let s = 0; s < STRANDS; s++) {
+    const theta = (s / STRANDS) * TAU;
+    const p = heartPoint(theta, R);
+    const upper = p.y < -0.10 * R;
+    const dx = p.x / R;
+    const L = (upper ? 0.28 : 0.58) * R * (0.82 + rand(s * 19) * 0.36);
+    const phase = theta * 2.4;
+    for (let i = 0; i < PER; i++) {
+      const f = (i + 0.5) / PER;
+      const sway = Math.sin(time * 0.9 + phase + f * 2.1) * (0.018 + 0.05 * f) * R;
+      const x = cx + p.x + dx * 0.26 * L * f + sway;
+      const y = cy + p.y + L * f;
+      const col = mix([126,166,255], [232,242,255], f);
+      const tw = 0.5 + 0.5 * Math.sin(time * 2.6 + phase * 3 + i * 2.2);
+      dot(ctx, x, y, 0.72 + 0.3 * tw, col, 0.42 * (1 - 0.25 * f));
+      if (i % 5 === 2 && tw > 0.72) {
+        const rr = 2.2 + 2.4 * tw;
+        ctx.strokeStyle = css([236,244,255], 0.32 * tw);
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(x - rr, y); ctx.lineTo(x + rr, y);
+        ctx.moveTo(x, y - rr); ctx.lineTo(x, y + rr);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+/* ---------- D: pearl chains ---------- */
+function drawPearls(ctx, cx, cy, R, time) {
+  drawShell(ctx, cx, cy, R, time);
+  const STRANDS = 24, PER = 14;
+  for (let s = 0; s < STRANDS; s++) {
+    const theta = (s / STRANDS) * TAU + 0.12;
+    const p = heartPoint(theta, R);
+    const upper = p.y < -0.10 * R;
+    const dx = p.x / R;
+    const L = (upper ? 0.26 : 0.58) * R * (0.82 + rand(s * 23) * 0.34);
+    const phase = theta * 1.6;
+    const ang = Math.sin(time * 1.5 + phase) * 0.20 + dx * 0.10;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    for (let i = 0; i < PER; i++) {
+      const f = (i + 0.5) / PER;
+      const lx = dx * 0.22 * L * f;
+      const ly = L * f;
+      const x = cx + p.x + lx * ca - ly * sa;
+      const y = cy + p.y + lx * sa + ly * ca;
+      const col = mix([255,198,120], [222,126,164], f);
+      const r = (2.25 - f * 0.95);
+      dot(ctx, x, y, r, col, 0.88);
+      dot(ctx, x - r * 0.28, y - r * 0.3, r * 0.34, [255,248,222], 0.85);
+      dot(ctx, x + r * 0.3, y + r * 0.32, r * 0.2, [120,58,88], 0.28);
+    }
+  }
+}
+
+/* ---------- scene + animation ---------- */
+function renderScene(canvas, style, time) {
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const R = Math.min(w * 0.27, h * 0.32);
+  const cx = w / 2, cy = h * 0.42;
+  style.draw(ctx, cx, cy, R, time);
+}
+
+const grid = document.getElementById('grid');
+const cards = STYLES.map((s, i) => {
+  const el = document.createElement('article');
+  el.className = 'card' + (s.current ? ' current' : '');
+  el.innerHTML = `
+    <div class="badge ${s.current ? 'hot' : ''}">${s.current ? '● 当前生效' : '方案 ' + s.id}</div>
+    <canvas></canvas>
+    <div class="meta">
+      <div class="title-row"><div class="title">${s.name}</div><div class="tag">${s.tag}</div></div>
+      <div class="desc">${s.desc}</div>
+      <div class="specs">${s.specs.map(([k,v]) => `<span class="spec"><i>${k}</i>${v}</span>`).join('')}</div>
+    </div>`;
+  el.addEventListener('click', () => openModal(i));
+  grid.appendChild(el);
+  return el.querySelector('canvas');
+});
+
+const modal = document.getElementById('modal');
+const modalCanvas = document.getElementById('modalCanvas');
+let modalStyle = null;
+function openModal(i) {
+  modalStyle = STYLES[i];
+  document.getElementById('modalTitle').textContent = `方案 ${modalStyle.id} · ${modalStyle.name}`;
+  document.getElementById('modalDesc').textContent = modalStyle.desc;
+  modal.classList.add('open');
+}
+function closeModal() { modal.classList.remove('open'); modalStyle = null; }
+document.getElementById('closeBtn').addEventListener('click', closeModal);
+modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+function frame(ms) {
+  const t = ms / 1000;
+  cards.forEach((c, i) => renderScene(c, STYLES[i], t));
+  if (modalStyle) renderScene(modalCanvas, modalStyle, t);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
