@@ -409,6 +409,9 @@ class MechParticleApp {
       this.targetExplode = 1.0;
       this.targetSpeedFactor = 0.65;
       this.sound.playExplode();
+      // Opening the heart: fire the whole-heart vortex so it swirls apart just
+      // like a model switch, then settles into the radial dissolve + writing.
+      if (this.currentModel.id === 'heart-3d') this.engine.triggerHeartBurst();
       if (viaGesture) this.showToast('🖐️ 张手拆解 · 机械结构爆炸视图');
     } else if (nextMode === 'slow_explain') {
       this.targetExplode = 0.78;

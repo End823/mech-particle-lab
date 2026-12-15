@@ -38,6 +38,7 @@ uniform float u_dt;
 uniform float u_time;
 uniform float u_explode;
 uniform float u_morphPulse;
+uniform float u_heartBurst; // heart-only vortex when the assembled heart is opened
 uniform float u_shimmerScale;
 uniform vec3 u_handWorld;
 uniform float u_handStrength;
@@ -68,9 +69,14 @@ void main() {
   float phase = seed * 62.8318 + u_time * (1.8 + seed * 1.4);
   target += vec3(sin(phase), cos(phase * 1.13), sin(phase * 0.77)) * (0.0026 * u_shimmerScale + 0.006 * u_morphPulse);
 
+  // Heart-only vortex: same cosmic swirl as a model switch, but confined to the
+  // four heart-shell slots (0..3) so the inscription/tassels stay legible.
+  float heartBurst = (idx <= 3 && u_heartBurst > 0.01) ? u_heartBurst : 0.0;
+  float chaos = max(u_morphPulse, heartBurst);
+
   vec3 toTarget = target - a_pos;
-  float stiffness = mix(42.0, 14.5, u_morphPulse);
-  float damping = mix(10.5, 4.2, u_morphPulse);
+  float stiffness = mix(42.0, 14.5, chaos);
+  float damping = mix(10.5, 4.2, chaos);
 
   vec3 acc = toTarget * stiffness - a_vel * damping;
 
@@ -80,6 +86,16 @@ void main() {
     vec3 swirlDir = normalize(cross(radial, vec3(0.22, 0.94, 0.25)));
     float swirlAmp = u_morphPulse * (11.5 + 12.0 * seed);
     acc += swirlDir * swirlAmp + normalize(radial) * (u_morphPulse * 5.2 * (seed - 0.35));
+  }
+
+  // Opening the assembled heart: fling the whole heart into the same swirling
+  // scatter used by model switches, then let the spring settle it into the
+  // radial dissolve so the golden inscription writes itself in the cleared centre.
+  if (heartBurst > 0.01) {
+    vec3 radial = a_pos + vec3(0.0001, 0.0002, 0.0001);
+    vec3 swirlDir = normalize(cross(radial, vec3(0.22, 0.94, 0.25)));
+    float swirlAmp = heartBurst * (13.0 + 13.0 * seed);
+    acc += swirlDir * swirlAmp + normalize(radial) * (heartBurst * 7.0 * (seed - 0.30));
   }
 
   // Gentle interactive magnetic field around tracked hand
@@ -362,6 +378,7 @@ export class ParticleEngine {
   private pingPong = 0;
   private currentModelIdx = 0;
   private morphPulse = 0;
+  private heartBurst = 0;
 
   // Uniform locations
   private uUpdatePartMats!: WebGLUniformLocation | null;
@@ -369,6 +386,7 @@ export class ParticleEngine {
   private uUpdateTime!: WebGLUniformLocation | null;
   private uUpdateExplode!: WebGLUniformLocation | null;
   private uUpdateMorph!: WebGLUniformLocation | null;
+  private uUpdateHeartBurst!: WebGLUniformLocation | null;
   private uUpdateShimmer!: WebGLUniformLocation | null;
   private uUpdateHandPos!: WebGLUniformLocation | null;
   private uUpdateHandStr!: WebGLUniformLocation | null;
@@ -497,6 +515,7 @@ export class ParticleEngine {
     this.uUpdateTime = gl.getUniformLocation(this.updateProgram, 'u_time');
     this.uUpdateExplode = gl.getUniformLocation(this.updateProgram, 'u_explode');
     this.uUpdateMorph = gl.getUniformLocation(this.updateProgram, 'u_morphPulse');
+    this.uUpdateHeartBurst = gl.getUniformLocation(this.updateProgram, 'u_heartBurst');
     this.uUpdateShimmer = gl.getUniformLocation(this.updateProgram, 'u_shimmerScale');
     this.uUpdateHandPos = gl.getUniformLocation(this.updateProgram, 'u_handWorld');
     this.uUpdateHandStr = gl.getUniformLocation(this.updateProgram, 'u_handStrength');
@@ -876,6 +895,15 @@ export class ParticleEngine {
     }
   }
 
+  /**
+   * Fire the heart-only vortex: the whole heart swirls apart exactly like a
+   * model switch, then settles into the radial dissolve that reveals the words.
+   * Only affects heart-shell slots; inscription/tassels are exempt.
+   */
+  public triggerHeartBurst(): void {
+    this.heartBurst = 1.0;
+  }
+
   public setHighlightedMatrices(indices: number[] | null): void {
     if (!indices || indices.length === 0) {
       this.highlightMask.fill(1.0);
@@ -1007,9 +1035,10 @@ export class ParticleEngine {
 
     // Drive the heart's character-by-character writing on its own slow clock,
     // decoupled from the fast explode easing so each glyph is clearly legible.
-    if (opts.model.id === 'heart-3d' && opts.explode > 0.14) {
+    if (opts.model.id === 'heart-3d' && opts.explode > 0.14 && this.heartBurst < 0.35) {
+      // Words begin writing once the whole-heart vortex has visibly played out.
       this.glyphReveal = Math.min(1, this.glyphReveal + dt / 2.7);
-    } else {
+    } else if (opts.explode <= 0.14) {
       this.glyphReveal = 0;
     }
 
@@ -1018,6 +1047,14 @@ export class ParticleEngine {
       this.morphPulse = Math.max(0, this.morphPulse - dt * 1.6);
     } else {
       this.morphPulse = 0;
+    }
+
+    // Heart-opening vortex: ~1.1 s so the whole heart visibly swirls apart
+    // before the shell dissolves and the inscription writes itself in.
+    if (this.heartBurst > 0.001) {
+      this.heartBurst = Math.max(0, this.heartBurst - dt * 0.9);
+    } else {
+      this.heartBurst = 0;
     }
 
     // Pre-fill all 32 slots with identity so both 16-part built-ins & custom models are always safe
@@ -1082,6 +1119,7 @@ export class ParticleEngine {
     gl.uniform1f(this.uUpdateTime, opts.wallTime);
     gl.uniform1f(this.uUpdateExplode, opts.explode);
     gl.uniform1f(this.uUpdateMorph, this.morphPulse);
+    gl.uniform1f(this.uUpdateHeartBurst, this.heartBurst);
     gl.uniform1f(this.uUpdateShimmer, this.renderMode === 'nebula' ? 1.0 : 0.18);
     gl.uniform3f(this.uUpdateHandPos, opts.handWorld[0], opts.handWorld[1], opts.handWorld[2]);
     gl.uniform1f(this.uUpdateHandStr, opts.handStrength);
@@ -1103,7 +1141,10 @@ export class ParticleEngine {
     this.lastClipPlane = opts.clipPlane ?? null;
     this.lastExplode = opts.explode;
     // Only the heart model dissolves its shell to reveal the hidden inscription.
-    this.lastShellDissolve = opts.model.id === 'heart-3d' ? opts.explode : 0;
+    // Hold the shell fully visible during the vortex burst, then fade it out so
+    // the swirl-apart is seen in full before the words write themselves in.
+    this.lastShellDissolve =
+      opts.model.id === 'heart-3d' ? opts.explode * (1 - this.heartBurst) : 0;
     this.lastWallTime = opts.wallTime;
     this.renderCurrentParticles(writeIdx, true, this.lastClipPlane);
     this.pingPong = writeIdx;
